@@ -1,0 +1,24 @@
+[package]
+name = "tinkercanvas"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "TinkerCanvas: lightweight desktop widgets for Windows 11. Your desktop. Your canvas."
+repository = "https://github.com/bVan566/tinkercanvas"
+authors = ["bVan!"]
+
+[workspace]
+members = ["engine"]
+
+[dependencies]
+engine = { package = "tinkercanvas-engine", path = "engine" }
+slint = { version = "1.19.1", default-features = false, features = ["compat-1-2", "std"] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"

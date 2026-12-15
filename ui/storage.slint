@@ -1,0 +1,87 @@
+import { Theme } from "@engine/theme.slint";
+import { Label, Value, Bar, WidgetFrame } from "@engine/parts.slint";
+
+export struct Drive {
+    name: string,
+    letter: string,
+    used: string,
+    free: string,
+    fraction: float,
+}
+
+component DriveFull {
+    in property <Drive> drive;
+    VerticalLayout {
+        spacing: 5px;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Value { text: root.drive.name; horizontal-stretch: 1; overflow: elide; }
+            Value { text: round(root.drive.fraction * 100) + "%"; font-weight: 600; }
+        }
+        Bar { value: root.drive.fraction; }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Label { text: root.drive.used + " used"; horizontal-stretch: 1; font-size: 11px; }
+            Label { text: root.drive.free + " free"; font-size: 11px; }
+        }
+    }
+}
+
+component DriveCompact {
+    in property <Drive> drive;
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        Value { text: root.drive.letter; width: 18px; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Bar { value: root.drive.fraction; }
+        }
+        if root.width >= 240px: Label { text: root.drive.used + " used"; font-size: 11px; }
+        Label { text: root.drive.free + " free"; font-size: 11px; }
+    }
+}
+
+export component StorageWidget inherits WidgetFrame {
+    name: "Storage";
+    in property <[Drive]> drives;
+
+    private property <bool> heading: root.height >= 112px;
+    private property <length> inset-y: root.height < 88px ? 8px : Theme.padding;
+    private property <length> top: root.inset-y + (root.heading ? 24px : 0px);
+    private property <length> room: root.height - root.top - root.inset-y;
+
+    // As many columns as fit, then full rows if they all fit, else one-line rows.
+    private property <int> columns: max(1, min(root.drives.length, floor((root.width - 2 * Theme.padding + 24px) / 200px)));
+    private property <int> rows: ceil(root.drives.length / root.columns);
+    private property <length> column-width: (root.width - 2 * Theme.padding - (root.columns - 1) * 24px) / root.columns;
+    private property <bool> full: root.rows * 60px - 12px <= root.room;
+    private property <length> pitch: root.full ? 60px : 24px;
+    private property <length> row-height: root.full ? 48px : 24px;
+
+    if root.heading: Label {
+        x: Theme.padding; y: root.inset-y - 2px; height: 18px;
+        text: root.name;
+    }
+
+    // Scrolls only when there are more drives than the widget can show.
+    Flickable {
+        x: Theme.padding;
+        y: root.top;
+        width: root.width - 2 * Theme.padding;
+        height: root.room;
+        content-height: max(self.height, root.rows * root.pitch - (root.pitch - root.row-height));
+        interactive: self.content-height > self.height;
+
+        private property <length> slack: root.heading ? 0px : max(0px, (self.height - root.rows * root.pitch + root.pitch - root.row-height) / 2);
+
+        for drive[i] in root.drives: Rectangle {
+            x: mod(i, root.columns) * (root.column-width + 24px);
+            y: parent.slack + floor(i / root.columns) * root.pitch;
+            width: root.column-width;
+            height: root.row-height;
+            if root.full: DriveFull { drive: drive; width: parent.width; }
+            if !root.full: DriveCompact { drive: drive; width: parent.width; height: parent.height; }
+        }
+    }
+}

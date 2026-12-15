@@ -1,0 +1,85 @@
+import { Theme } from "@engine/theme.slint";
+import { Label, Value, Bar, Ring, WidgetFrame } from "@engine/parts.slint";
+
+// One utilization figure that rearranges itself to the space it is given:
+//   strip    - one slim row, for stacking
+//   card     - figure above a bar
+//   dial     - ring gauge, once there is room in both directions
+export component GaugeWidget inherits WidgetFrame {
+    in property <float> value;
+    in property <string> metric;
+    name: root.metric;
+    in property <bool> ready;
+    in property <string> detail;
+
+    private property <string> percent: root.ready ? round(root.value * 100) + "%" : "–";
+    private property <bool> dial: root.height >= 168px && root.width >= 136px;
+    private property <bool> strip: !root.dial && root.height < 88px;
+
+    // Too narrow for a bar beside the text, so it goes underneath.
+    if root.strip && root.width < 184px: VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        spacing: 3px;
+        HorizontalLayout {
+            alignment: space-between;
+            Label { text: root.name; color: Theme.text; }
+            Value { text: root.percent; font-weight: 600; font-size: 13px; }
+        }
+        Bar { value: root.value; height: 4px; }
+    }
+
+    if root.strip && root.width >= 184px: HorizontalLayout {
+        padding-left: Theme.padding;
+        padding-right: Theme.padding;
+        spacing: Theme.spacing;
+        Label { text: root.name; width: 32px; color: Theme.text; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            Bar { value: root.value; }
+            if root.height >= 56px && root.width >= 200px: Label { text: root.detail; font-size: 11px; }
+        }
+        Value { text: root.percent; width: 38px; horizontal-alignment: right; font-weight: 600; font-size: 13px; }
+    }
+
+    if !root.strip && !root.dial: VerticalLayout {
+        padding: Theme.padding;
+        alignment: space-between;
+        HorizontalLayout {
+            alignment: space-between;
+            Label { text: root.name; }
+            if root.width >= 176px: Label { text: root.detail; }
+        }
+        Value {
+            text: root.percent;
+            font-size: clamp(root.height * 0.27, 24px, 40px);
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Bar { value: root.value; }
+    }
+
+    if root.dial: VerticalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+        Label { text: root.name; vertical-stretch: 0; }
+        area := Rectangle {
+            vertical-stretch: 1;
+            private property <length> side: min(root.width - 2 * Theme.padding, root.height - 2 * Theme.padding - 48px);
+            Ring {
+                width: area.side;
+                height: area.side;
+                thickness: clamp(area.side * 0.07, 6px, 14px);
+                value: root.value;
+            }
+            Value {
+                text: root.percent;
+                font-size: clamp(area.side * 0.24, 20px, 72px);
+                font-weight: 600;
+            }
+        }
+        Label { text: root.detail; horizontal-alignment: center; vertical-stretch: 0; }
+    }
+}

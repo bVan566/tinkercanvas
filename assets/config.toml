@@ -1,0 +1,28 @@
+# TinkerCanvas configuration.
+# Edit, save, then choose "Reload configuration" from the tray icon.
+# An invalid value falls back to its default and is noted in tinkercanvas.log.
+
+[appearance]
+accent = "#6cb6ff"
+surface_opacity = 0.45   # 0 = clear glass, 1 = solid
+corner_radius = 12
+interface_scale = 1.0    # text, controls and spacing; widget sizes are unaffected
+glass = true             # blur behind widgets (also needs Windows "Transparency effects")
+animations = true        # also needs Windows "Animation effects"
+
+[monitoring]
+interval_ms = 1000       # CPU and memory
+storage_interval_s = 30
+
+# Positions and sizes are written here when you move or resize a widget in
+# layout editing mode. Units are 1/96 inch, from the top-left of the monitor's
+# work area. Delete x and y to return a widget to its default place.
+
+[widgets.cpu]
+enabled = true
+
+[widgets.memory]
+enabled = true
+
+[widgets.storage]
+enabled = true

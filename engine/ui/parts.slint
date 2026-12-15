@@ -1,0 +1,123 @@
+import { Theme } from "theme.slint";
+
+export component Label inherits Text {
+    color: Theme.muted;
+    font-size: 12px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Value inherits Text {
+    color: Theme.text;
+    font-size: 12px;
+    vertical-alignment: center;
+}
+
+// Horizontal utilization bar.
+export component Bar {
+    in property <float> value;
+    height: 6px;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: Theme.track;
+    }
+    Rectangle {
+        x: 0;
+        visible: root.value > 0;
+        width: max(root.height, root.width * clamp(root.value, 0, 1));
+        border-radius: self.height / 2;
+        background: Theme.level(root.value);
+        animate width { duration: Theme.transition; easing: ease-out; }
+    }
+}
+
+// 270-degree utilization ring for larger widgets.
+export component Ring {
+    in property <float> value;
+    in property <length> thickness: 8px;
+    private property <float> shown: clamp(root.value, 0.002, 1);
+    private property <angle> end: 135deg + 270deg * root.shown;
+    animate shown { duration: Theme.transition; easing: ease-out; }
+
+    Path {
+        viewbox-width: 100; viewbox-height: 100;
+        stroke: Theme.track;
+        stroke-width: root.thickness;
+        stroke-line-cap: round;
+        MoveTo { x: 50 + 44 * cos(135deg); y: 50 + 44 * sin(135deg); }
+        ArcTo { radius-x: 44; radius-y: 44; large-arc: true; sweep: true; x: 50 + 44 * cos(45deg); y: 50 + 44 * sin(45deg); }
+    }
+    Path {
+        viewbox-width: 100; viewbox-height: 100;
+        stroke: Theme.level(root.value);
+        stroke-width: root.thickness;
+        stroke-line-cap: round;
+        MoveTo { x: 50 + 44 * cos(135deg); y: 50 + 44 * sin(135deg); }
+        ArcTo { radius-x: 44; radius-y: 44; large-arc: root.shown > 0.6667; sweep: true; x: 50 + 44 * cos(root.end); y: 50 + 44 * sin(root.end); }
+    }
+}
+
+component Handle inherits Rectangle {
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: Theme.accent;
+    border-width: 2px;
+    border-color: #ffffff;
+}
+
+component EditOverlay {
+    in property <string> name;
+    Rectangle {
+        border-radius: Theme.radius;
+        background: #0b0e13b0;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.name;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        if root.height >= 56px: Text {
+            text: round(root.width / 1px * Theme.interface-scale) + " × " + round(root.height / 1px * Theme.interface-scale);
+            color: Theme.muted;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+    // Corner handles mark the diagonal grips; every edge resizes too.
+    Handle { x: 3px; y: 3px; }
+    Handle { x: root.width - self.width - 3px; y: 3px; }
+    Handle { x: 3px; y: root.height - self.height - 3px; }
+    Handle { x: root.width - self.width - 3px; y: root.height - self.height - 3px; }
+}
+
+// The shared shell of every widget: surface, border, paused and editing states.
+export component WidgetFrame inherits Window {
+    in property <string> name;
+    background: transparent;
+    no-frame: true;
+    default-font-family: Theme.font;
+    default-font-size: 12px;
+
+    Rectangle {
+        border-radius: Theme.radius;
+        background: Theme.surface.with-alpha(Theme.surface-opacity);
+        border-width: 1px;
+        border-color: Theme.border;
+    }
+    Rectangle {
+        opacity: Theme.editing ? 0.5 : Theme.paused ? 0.45 : 1;
+        @children
+    }
+    if Theme.editing: EditOverlay {
+        name: root.name;
+        width: root.width;
+        height: root.height;
+    }
+}
