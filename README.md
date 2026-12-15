@@ -4,7 +4,7 @@
 
 TinkerCanvas puts small, glassy widgets on your Windows 11 desktop: CPU, memory and storage. They sit below your windows, follow your accent colour and Windows' transparency and animation settings, and rearrange themselves as you resize them. It is free and open source under the MIT License.
 
-> **Screenshot:** to come.
+<img src="docs/screenshots/widgets.png" alt="The CPU, RAM and storage widgets on a Windows 11 desktop" width="276">
 
 ## Install
 
