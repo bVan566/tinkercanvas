@@ -3828,7 +3828,7 @@ dependencies = [
 
 [[package]]
 name = "tinkercanvas"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -3837,7 +3837,7 @@ dependencies = [
 
 [[package]]
 name = "tinkercanvas-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",

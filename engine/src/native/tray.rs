@@ -18,6 +18,7 @@ pub const TOGGLE_PAUSE: u16 = 5;
 pub const EXIT: u16 = 6;
 pub const OPEN: u16 = 7;
 pub const ABOUT: u16 = 8;
+pub const TOGGLE_STARTUP: u16 = 9;
 
 pub struct Tray {
     owner: HWND,
@@ -59,7 +60,7 @@ impl Tray {
     }
 
     /// The choice arrives at the owner as `WM_COMMAND`.
-    pub fn show_menu(&self, editing: bool, paused: bool) -> Result<()> {
+    pub fn show_menu(&self, editing: bool, paused: bool, startup: bool) -> Result<()> {
         unsafe {
             let menu = CreatePopupMenu()?;
             let item = |id: u16, text: &str| AppendMenuW(menu, MF_STRING, id as usize, &HSTRING::from(text));
@@ -80,10 +81,13 @@ impl Tray {
             item(RELOAD, "Reload configuration")?;
             item(TOGGLE_PAUSE, if paused { "Resume" } else { "Pause" })?;
             rule()?;
+            let check = if startup { MF_CHECKED } else { MF_UNCHECKED };
+            AppendMenuW(menu, MF_STRING | check, TOGGLE_STARTUP as usize, &HSTRING::from("Start with Windows"))?;
             if self.app.module.is_some() {
                 item(ABOUT, "About")?;
             }
-            item(EXIT, "Exit")?;
+            rule()?;
+            item(EXIT, &format!("Exit {}", self.app.name))?;
             let mut at = POINT::default();
             let _ = GetCursorPos(&mut at);
             // Documented requirement, so that clicking elsewhere closes the menu.

@@ -2,7 +2,9 @@
 
 The desktop engine shared by [TinkerCanvas](https://github.com/bVan566/tinkercanvas) and [The Wayfarer's Folio](https://github.com/bVan566/wayfarers-folio). MIT License.
 
-It provides the host and its Active / Background / Suspended policy, widget windows below other windows, glass, the software renderer surface, application windows, the tray icon and menu, configuration and layout persistence, monitoring (CPU, memory, drives) and logging. It uses documented Windows APIs only and needs no administrator rights.
+It provides the host and its Active / Background / Suspended policy, widget windows below other windows, glass, the software renderer surface, application windows, the tray icon and menu (with a per-user "Start with Windows" entry), single-instance launch, configuration and layout persistence, monitoring (CPU, memory, drives) and logging.
+
+Configuration is found in this order: `--config <file>`; `config.toml` beside the program (a portable copy); `%APPDATA%\<folder>\config.toml` (an installed copy). A module's data folder sits beside it. It uses documented Windows APIs only and needs no administrator rights.
 
 ## Using it
 
@@ -11,6 +13,7 @@ An application describes itself with an `App` and calls `launch`:
 ```rust
 static APP: engine::app::App = engine::app::App {
     name: "My App",
+    folder: "My App", // %APPDATA%\My App holds an installed copy's configuration and data
     widgets: &[/* engine::widgets::Spec for each widget */],
     template: include_str!("../assets/config.toml"),
     log_file: "my-app.log",

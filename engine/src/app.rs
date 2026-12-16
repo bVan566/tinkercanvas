@@ -10,8 +10,12 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 pub struct App {
-    /// Shown in the tray tooltip, menus and window titles.
+    /// Shown in the tray tooltip, menus and window titles. Also names the
+    /// "Start with Windows" entry.
     pub name: &'static str,
+    /// Folder under `%APPDATA%` for the configuration, log and data of an
+    /// installed copy. A portable copy keeps them beside the program instead.
+    pub folder: &'static str,
     /// The widgets this application offers, in default stacking order.
     pub widgets: &'static [Spec],
     /// The commented `config.toml` written on first run; also the defaults.
@@ -80,6 +84,7 @@ pub(crate) fn set(app: &'static App) {
 /// Stands in where no application was launched, as in unit tests.
 static STANDIN: App = App {
     name: "Engine",
+    folder: "TinkerCanvas Engine",
     widgets: &[],
     template: "[appearance]\n[monitoring]\n",
     log_file: "engine.log",

@@ -79,5 +79,15 @@ foreach ($f in Get-ChildItem $stage -File) {
     }
 }
 Compress-Archive $stage "$out\tinkercanvas-$version-windows-x64.zip"
+# The installer, if Inno Setup 6 is on this computer. Only building it needs
+# Inno Setup; installing it needs nothing.
+$iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($iscc) {
+    $icon = Get-ChildItem target\public\release\build -Recurse -Filter tinkercanvas.ico | Sort-Object LastWriteTime | Select-Object -Last 1
+    & $iscc /Q "/DAppVersion=$version" "/DStage=$(Resolve-Path $stage)" "/DIcon=$($icon.FullName)" "/O$(Resolve-Path $out)" installer\tinkercanvas.iss
+} else {
+    Write-Warning 'Inno Setup 6 not found: built the zip only'
+}
 Get-ChildItem $out -Recurse -File | Select-Object Length, FullName
-(Get-FileHash "$out\*.zip").Hash
+Get-FileHash "$out\*.zip", "$out\*.exe" | Select-Object Hash, Path

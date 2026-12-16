@@ -24,34 +24,56 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_COMMAND};
 use windows::core::{HSTRING, PCWSTR};
 
-/// `--config <file>`, or `config.toml` beside the executable.
-pub fn config_path() -> PathBuf {
+/// The file given with `--config <file>`, if any.
+pub fn explicit_config() -> Option<PathBuf> {
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
-        if a == "--config"
-            && let Some(p) = args.next()
-        {
-            return p.into();
+        if a == "--config" {
+            return args.next().map(Into::into);
         }
     }
-    let exe = std::env::current_exe().unwrap_or_default();
-    exe.with_file_name("config.toml")
+    None
+}
+
+/// Where the configuration is, in this order:
+/// 1. `--config <file>`;
+/// 2. `config.toml` beside the program, if one is there: a portable copy, or
+///    a folder that an earlier version ran from;
+/// 3. `config.toml` in the application's folder under `%APPDATA%`: an
+///    installed copy, whose program folder holds only what the installer put there.
+pub fn config_path() -> PathBuf {
+    if let Some(p) = explicit_config() {
+        return p;
+    }
+    let beside = std::env::current_exe().unwrap_or_default().with_file_name("config.toml");
+    if beside.exists() {
+        return beside;
+    }
+    match std::env::var_os("APPDATA") {
+        Some(roaming) if !roaming.is_empty() => PathBuf::from(roaming).join(app::app().folder).join("config.toml"),
+        _ => beside,
+    }
 }
 
 /// Runs an application until it exits. A second launch of the same application
-/// asks the running one to open its window and returns.
+/// brings the running one forward, opening its window if it has one or showing
+/// its widgets if not, and returns. With `--background` it just returns.
 pub fn launch(app: &'static App) {
     app::set(app);
     let _instance = unsafe { CreateMutexW(None, false, &HSTRING::from(app.lock)) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        if app.module.is_some()
-            && let Ok(running) = unsafe { FindWindowW(&HSTRING::from(app.host_class), PCWSTR::null()) }
-        {
-            let _ = unsafe { PostMessageW(Some(running), WM_COMMAND, WPARAM(tray::OPEN as usize), LPARAM(0)) };
+        // A sign-in start finds it already running and leaves it as it is.
+        let background = std::env::args_os().any(|a| a == "--background");
+        if !background && let Ok(running) = unsafe { FindWindowW(&HSTRING::from(app.host_class), PCWSTR::null()) } {
+            let ask = if app.module.is_some() { tray::OPEN } else { tray::SHOW_ALL };
+            let _ = unsafe { PostMessageW(Some(running), WM_COMMAND, WPARAM(ask as usize), LPARAM(0)) };
         }
         return;
     }
     let path = config_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
     log::open(&path.with_file_name(app.log_file));
     if let Some(m) = app.module {
         m.prepare(&path);

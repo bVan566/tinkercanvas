@@ -8,11 +8,13 @@ TinkerCanvas puts small, glassy widgets on your Windows 11 desktop: CPU, memory 
 
 ## Install
 
-1. Download the latest zip from [Releases](https://github.com/bVan566/tinkercanvas/releases), when one is published.
-2. Extract it to a folder you can write to, such as `Documents\TinkerCanvas`. Not `Program Files`.
-3. Run `tinkercanvas.exe`. The app is not signed, so Windows may show a warning first.
+1. Download `tinkercanvas-<version>-setup.exe` from [Releases](https://github.com/bVan566/tinkercanvas/releases), when one is published.
+2. Run it. The app is not signed, so Windows may show a warning first. It installs for you only, in `%LOCALAPPDATA%\Programs\TinkerCanvas`, and adds TinkerCanvas to the Start menu.
+3. Type *TinkerCanvas* in Start to launch it. Right-click it there to pin it to Start or the taskbar.
 
-It needs Windows 11, 64-bit, and no administrator rights. It does not start with Windows, and it makes no network connections. To uninstall, exit it from its tray icon and delete the folder.
+It needs Windows 11, 64-bit, and no administrator rights. It makes no network connections. Settings live in `%APPDATA%\TinkerCanvas`, apart from the program, so updating (run the newer setup) and uninstalling (Settings > Apps > Installed apps) never touch them. To start it when you sign in, tick **Start with Windows** in its tray menu, or in the installer.
+
+The zip in each release is the portable version: extract it and run `tinkercanvas.exe`. With a `config.toml` beside the program (an empty one will do), it keeps its settings in that folder; without one, in `%APPDATA%\TinkerCanvas`.
 
 ## Use
 
@@ -24,13 +26,16 @@ Everything is on the tray icon (three small bars; it may be in the overflow area
 | Edit layout / Finish editing layout | Widgets come to the front and can be dragged. Drag the middle to move, an edge or corner to resize. Changes save when you release the mouse. |
 | Reload configuration | Applies edits to `config.toml`. |
 | Pause / Resume | Stops monitoring and dims the widgets. |
-| Exit | |
+| Start with Windows | Ticked: starts at sign-in. Also shown, and can be turned off, in Settings > Apps > Startup. |
+| Exit TinkerCanvas | Closes the widgets and the tray icon. |
+
+Only one copy runs at a time. Launching TinkerCanvas again shows its widgets.
 
 Outside layout editing, widgets are locked, stay below application windows and never take focus. CPU and RAM go from a single strip to a figure with a bar, then to a ring as they grow. Storage goes from one line per drive to full rows in one or more columns.
 
 ## Configure
 
-`config.toml` is created beside the program on first run (`--config <file>` keeps it elsewhere). `tinkercanvas.log` is written beside it and lists any setting that was rejected.
+`config.toml` is in `%APPDATA%\TinkerCanvas`, or beside a portable copy (`--config <file>` keeps it elsewhere). It is created on first run if missing. `tinkercanvas.log` is written beside it and lists any setting that was rejected.
 
 ```toml
 [appearance]
@@ -64,9 +69,9 @@ cargo build --release
 cargo test --workspace
 ```
 
-The program is `target\release\tinkercanvas.exe`. Copy it to a folder of its own before running, since it keeps `config.toml` and its log beside itself.
+The program is `target\release\tinkercanvas.exe`. Run it from there and it uses the same settings as an installed copy, in `%APPDATA%\TinkerCanvas`; give it `--config <file>`, or copy it to a folder with a `config.toml`, to keep a separate one. Exit an installed copy first: one runs at a time.
 
-`tools\package.ps1` (PowerShell 7) builds the download zip into `dist\public`, with `THIRD-PARTY-NOTICES.txt` for every linked component. It stops if the program contains your Windows username. It uploads nothing.
+`tools\package.ps1` (PowerShell 7) builds the downloads into `dist\public`: the portable zip, with `THIRD-PARTY-NOTICES.txt` for every linked component, and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed, `tinkercanvas-<version>-setup.exe` from `installer\tinkercanvas.iss`. It stops if the program contains your Windows username. It uploads nothing.
 
 ## Structure
 
@@ -75,7 +80,7 @@ The program is `target\release\tinkercanvas.exe`. Copy it to a folder of its own
 | `src/main.rs` | TinkerCanvas's identity: its name, widgets, configuration template, log and lock |
 | `src/widgets/`, `ui/` | The CPU, memory and storage widgets |
 | `engine/` | The shared engine, `tinkercanvas-engine` (see [engine/README.md](engine/README.md)) |
-| `tools/package.ps1` | Builds the download |
+| `tools/package.ps1`, `installer/` | Build the downloads: portable zip and installer |
 
 To add a widget: add a view in `ui/`, implement `engine::widgets::Widget` in `src/widgets/`, and add a `Spec` to `CATALOG`.
 

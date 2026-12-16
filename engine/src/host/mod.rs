@@ -14,6 +14,7 @@ use crate::log;
 use crate::monitor::{MonitorService, Reading, Topic};
 use crate::native::display::{self, Display};
 use crate::native::glass::Glass;
+use crate::native::startup;
 use crate::native::tray::{self, Tray};
 use crate::native::window::{Level, WidgetWindow, WindowDelegate};
 use crate::native::{self, desktop, renderer};
@@ -447,6 +448,14 @@ impl Host {
                 self.start_module();
                 app().module.inspect(|m| m.about());
             }
+            tray::TOGGLE_STARTUP => {
+                let config = crate::explicit_config();
+                let on = !startup::enabled(app(), config.as_deref());
+                match startup::set(app(), on, config.as_deref()) {
+                    Ok(()) => log!("start with Windows {}", if on { "on" } else { "off" }),
+                    Err(e) => log!("start with Windows could not be changed: {e}"),
+                }
+            }
             tray::EXIT => drop(unsafe { DestroyWindow(self.hwnd) }),
             _ => {}
         }
@@ -534,7 +543,8 @@ impl Host {
             WM_APP_TRAY if matches!(l.0 as u32 & 0xffff, WM_CONTEXTMENU | WM_LBUTTONUP) => {
                 let c = self.conditions.get();
                 if let Some(t) = &*self.tray.borrow() {
-                    let _ = t.show_menu(c.editing, c.paused);
+                    let startup = startup::enabled(app(), crate::explicit_config().as_deref());
+                    let _ = t.show_menu(c.editing, c.paused, startup);
                 }
             }
             WM_COMMAND => self.command(w.0 as u16),

@@ -6,14 +6,17 @@ Small, glassy widgets for your Windows 11 desktop: CPU, memory and storage. Free
 
 ## Install
 
-1. Extract the zip to a folder you can write to, such as `Documents\TinkerCanvas`. Not `Program Files`.
-2. Run `tinkercanvas.exe`. The app is not signed, so Windows may show a warning first.
+Needs Windows 11, 64-bit. No administrator rights. It makes no network connections.
 
-Needs Windows 11, 64-bit. No administrator rights. It does not start with Windows and makes no network connections. To update, exit it and replace the program file. To uninstall, exit and delete the folder.
+Run `tinkercanvas-<version>-setup.exe`. The app is not signed, so Windows may show a warning first (**More info**, then **Run anyway**). It installs for you only, in `%LOCALAPPDATA%\Programs\TinkerCanvas`, and adds TinkerCanvas to the Start menu. Type *TinkerCanvas* in Start to launch it; right-click it there to pin it.
+
+- **Update:** run the newer setup. It exits TinkerCanvas, replaces the program and keeps your settings.
+- **Uninstall:** Settings > Apps > Installed apps > TinkerCanvas > Uninstall. Your settings stay in `%APPDATA%\TinkerCanvas`; delete that folder too to remove them.
+- **Without installing:** extract the zip anywhere you can write to and run `tinkercanvas.exe`. Put an empty `config.toml` beside it first to keep settings in that folder (portable); otherwise they go to `%APPDATA%\TinkerCanvas` like an installed copy's.
 
 ## Use
 
-Click the tray icon (three small bars, possibly in the overflow area) for the menu: show or hide the widgets, **Edit layout** to drag and resize them, reload the configuration, pause, or exit. Settings are in `config.toml` beside the program; see the source page for the options.
+Click the tray icon (three small bars, possibly in the overflow area) for the menu: show or hide the widgets, **Edit layout** to drag and resize them, reload the configuration, pause, **Start with Windows**, or **Exit TinkerCanvas**. Launching TinkerCanvas while it runs shows its widgets; only one copy runs at a time. Settings are in `config.toml` in `%APPDATA%\TinkerCanvas` (or beside a portable copy); see the source page for the options.
 
 Problems and ideas: https://github.com/bVan566/tinkercanvas/issues
 

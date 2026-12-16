@@ -8,6 +8,7 @@ use engine::app::App;
 
 static TINKERCANVAS: App = App {
     name: "TinkerCanvas",
+    folder: "TinkerCanvas",
     widgets: widgets::CATALOG,
     template: include_str!("../assets/config.toml"),
     log_file: "tinkercanvas.log",

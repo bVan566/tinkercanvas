@@ -8,6 +8,7 @@ pub mod dialog;
 pub mod display;
 pub mod glass;
 pub mod renderer;
+pub mod startup;
 pub mod tray;
 pub mod window;
 
