@@ -1,0 +1,75 @@
+// The panels that open from Stealth Mode's status bar.
+
+import { Theme } from "@engine/theme.slint";
+import { Label, Value } from "@engine/parts.slint";
+import { IconButton, Press } from "controls.slint";
+import { Ground } from "ground.slint";
+
+export struct CalendarDay {
+    day: int, // 0 outside the month
+    today: bool,
+}
+
+component Month inherits Rectangle {
+    in property <string> title;
+    in property <[string]> names;
+    in property <[CalendarDay]> days;
+    callback turn(by: int);
+    private property <length> cell: (root.width - 20px) / 7;
+    HorizontalLayout {
+        x: 10px;
+        y: 8px;
+        width: root.width - 20px;
+        height: 30px;
+        IconButton { height: 30px; name: "Previous month"; icon: "\u{e76b}"; size: 11px; clicked => { root.turn(-1); } }
+        Press {
+            horizontal-stretch: 1;
+            name: "Back to this month";
+            clicked => { root.turn(0); }
+            Value { text: root.title; font-size: 13px; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+        }
+        IconButton { height: 30px; name: "Next month"; icon: "\u{e76c}"; size: 11px; clicked => { root.turn(1); } }
+    }
+    for name[i] in root.names: Label {
+        x: 10px + i * root.cell;
+        y: 44px;
+        width: root.cell;
+        height: 20px;
+        text: name;
+        font-size: 11px;
+        horizontal-alignment: center;
+    }
+    for d[i] in root.days: Rectangle {
+        x: 10px + mod(i, 7) * root.cell;
+        y: 68px + floor(i / 7) * ((root.height - 78px) / 6);
+        width: root.cell;
+        height: (root.height - 78px) / 6;
+        if d.today: Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            background: Theme.accent;
+        }
+        if d.day > 0: Value {
+            text: d.day;
+            color: d.today ? #0b0d10 : Theme.text;
+            font-weight: d.today ? 600 : 400;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component CalendarWindow inherits Ground {
+    in property <string> month;
+    in property <[string]> day-names;
+    in property <[CalendarDay]> days;
+    callback turn-month(by: int);
+    Month {
+        width: root.width;
+        height: root.height;
+        title: root.month;
+        names: root.day-names;
+        days: root.days;
+        turn(by) => { root.turn-month(by); }
+    }
+}

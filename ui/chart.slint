@@ -1,0 +1,72 @@
+import { Theme } from "@engine/theme.slint";
+import { Label } from "@engine/parts.slint";
+
+// A recent history, newest on the right. Each series is SVG path commands
+// in a 100 × 100 box, written by the widget's code; an empty one is not drawn.
+export component Chart {
+    in property <string> area;
+    in property <string> line;
+    in property <string> second-line;
+    in property <color> color: Theme.accent;
+    in property <color> second-color: Theme.secondary;
+
+    Rectangle {
+        border-radius: 6px;
+        background: #ffffff0a;
+    }
+    if root.area != "": Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.area;
+        fill: root.color.with-alpha(0.2);
+    }
+    if root.second-line != "": Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.second-line;
+        stroke: root.second-color;
+        stroke-width: 1.5px;
+    }
+    if root.line != "": Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.line;
+        stroke: root.color;
+        stroke-width: 1.5px;
+    }
+}
+
+// A small rounded button that names a choice; clicking moves to the next one.
+export component Chip {
+    in property <string> text;
+    in property <bool> chosen;
+    callback clicked();
+    height: 20px;
+    horizontal-stretch: 0;
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: touch.has-hover ? #ffffff1f : #ffffff0d;
+        border-width: 1px;
+        border-color: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Label {
+            text: root.text + "  ›";
+            font-size: 11px;
+            color: root.chosen ? Theme.accent : Theme.text;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

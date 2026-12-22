@@ -1,0 +1,968 @@
+// TinkerCanvas Settings: every setting on one window, with a short description,
+// and a first-run setup that walks through the same pages. The program fills
+// `Prefs` and carries out its callbacks; nothing here edits files.
+
+import { Theme } from "@engine/theme.slint";
+
+export struct WidgetRow {
+    name: string,
+    about: string,
+    on: bool,
+}
+
+// A module of Stealth Mode's status bar.
+export struct ModuleRow {
+    id: string,
+    name: string,
+    about: string,
+    on: bool,
+    first: bool,
+    last: bool,
+}
+
+export global Prefs {
+    // 0 General, 1 Widgets, 2 Appearance, 3 Monitoring, 4 Weather, 5 Stealth Mode, 6 About
+    in-out property <int> page;
+    in property <bool> wizard;
+    in-out property <int> step;
+    in property <bool> upgraded;
+    in property <string> version;
+
+    in property <bool> startup;
+    in property <int> scale;
+
+    in property <[WidgetRow]> widgets;
+
+    in property <bool> stealth;
+    in property <int> bar-edge;
+    in property <bool> autohide;
+    in property <[ModuleRow]> modules;
+
+    in property <[color]> accents;
+    in property <int> accent: -1;
+    in property <string> accent-hex;
+    in property <bool> adaptive;
+    in property <float> opacity;
+    in property <int> corners;
+    in property <bool> glass;
+    in property <bool> animations;
+
+    in property <int> interval;
+    in property <int> storage-interval;
+    in property <[string]> gpus;
+    in property <int> gpu;
+    in property <[string]> adapters;
+    in property <int> adapter;
+    in property <int> net-units;
+    in property <int> clock-hours;
+    in property <bool> clock-seconds;
+
+    in property <bool> has-key;
+    in property <string> key-status;
+    in property <bool> key-good;
+    in property <bool> busy;
+    in property <string> location;
+    in property <string> search-status;
+    in property <[string]> results;
+    in property <int> units;
+    in property <int> refresh;
+    in property <bool> weather-on;
+
+
+    out property <[string]> scales: ["Smaller (90%)", "Normal (100%)", "Larger (115%)", "Large (130%)", "Largest (150%)"];
+    out property <[string]> corner-names: ["Square", "Slight", "Rounded", "Very rounded"];
+    out property <[string]> intervals: ["Every ½ second", "Every second", "Every 2 seconds", "Every 5 seconds"];
+    out property <[string]> storage-intervals: ["Every 30 seconds", "Every minute", "Every 5 minutes"];
+    out property <[string]> unit-names: ["Automatic", "Celsius (°C)", "Fahrenheit (°F)"];
+    out property <[string]> refresh-names: ["15 minutes", "30 minutes", "1 hour", "2 hours"];
+    out property <[string]> speed-names: ["Bits (Mb/s)", "Bytes (MB/s)"];
+    out property <[string]> hour-names: ["Automatic", "12-hour", "24-hour"];
+
+    callback go(page: int);
+    callback set-startup(on: bool);
+    callback set-scale(i: int);
+    callback toggle-widget(i: int);
+    callback set-stealth(on: bool);
+    callback set-bar-edge(i: int);
+    callback set-autohide(on: bool);
+    callback toggle-module(id: string);
+    callback move-module(id: string, later: bool);
+    callback arrange();
+    callback show-all();
+    callback run-setup();
+    callback open-folder();
+    callback set-accent(i: int);
+    callback set-accent-hex(hex: string);
+    callback set-adaptive(on: bool);
+    callback set-opacity(v: float);
+    callback set-corners(i: int);
+    callback set-glass(on: bool);
+    callback set-animations(on: bool);
+    callback set-interval(i: int);
+    callback set-storage-interval(i: int);
+    callback set-gpu(i: int);
+    callback set-adapter(i: int);
+    callback set-net-units(i: int);
+    callback set-clock-hours(i: int);
+    callback set-clock-seconds(on: bool);
+    callback test-key(key: string);
+    callback remove-key();
+    callback search(text: string);
+    callback pick(i: int);
+    callback set-units(i: int);
+    callback set-refresh(i: int);
+    callback set-weather-on(on: bool);
+    callback link(url: string);
+    callback next();
+    callback back();
+    callback skip();
+    callback finish();
+}
+
+export global Look {
+    out property <color> backdrop: #14171d;
+    out property <color> side: #0f1216;
+    out property <color> panel: #ffffff09;
+    out property <color> raised: #ffffff14;
+    out property <color> line: #ffffff1c;
+    out property <color> field: #00000045;
+    out property <color> good: #7cd67c;
+}
+
+component Title inherits Text {
+    color: Theme.text;
+    font-size: 20px;
+    font-weight: 600;
+}
+
+export component Heading inherits Text {
+    color: Theme.text;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+export component Note inherits Text {
+    color: Theme.muted;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 30px;
+    min-width: caption.preferred-width + 24px;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    opacity: root.enabled ? 1 : 0.45;
+    background: root.primary ? (area.has-hover ? Theme.accent.brighter(0.15) : Theme.accent)
+        : area.has-hover && root.enabled ? Look.raised : Look.panel;
+    border-width: 1px;
+    border-color: root.primary ? transparent : Look.line;
+    accessible-role: button;
+    accessible-label: root.text;
+    caption := Text {
+        text: root.text;
+        color: root.primary ? #0b0d10 : Theme.text;
+        font-size: 12.5px;
+        font-weight: root.primary ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A row of choices, one selected.
+export component Choices inherits HorizontalLayout {
+    in property <[string]> options;
+    in property <int> current: -1;
+    callback chosen(i: int);
+    spacing: 6px;
+    alignment: start;
+    for option[i] in root.options: Rectangle {
+        height: 30px;
+        min-width: label.preferred-width + 22px;
+        border-radius: 6px;
+        background: i == root.current ? Theme.accent.with-alpha(0.2) : area.has-hover ? Look.raised : Look.panel;
+        border-width: 1px;
+        border-color: i == root.current ? Theme.accent.with-alpha(0.7) : Look.line;
+        accessible-role: button;
+        accessible-label: option;
+        label := Text {
+            text: option;
+            color: i == root.current ? Theme.text : Theme.muted;
+            font-size: 12.5px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        area := TouchArea { clicked => { root.chosen(i); } }
+    }
+}
+
+// Drop-down list.
+export component Select inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    in property <bool> upwards; // the list opens above
+    callback chosen(i: int);
+    height: 30px;
+    width: 240px;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: area.has-hover ? Look.raised : Look.panel;
+    border-width: 1px;
+    border-color: Look.line;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Text {
+            text: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : "";
+            color: Theme.text;
+            font-size: 12.5px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Path {
+            width: 8px;
+            viewbox-width: 8;
+            viewbox-height: 30;
+            stroke: Theme.muted;
+            stroke-width: 1.5px;
+            commands: "M 0.5 13 L 4 17 L 7.5 13";
+        }
+    }
+    area := TouchArea { clicked => { menu.show(); } }
+    menu := PopupWindow {
+        x: 0;
+        y: root.upwards ? -self.height - 4px : root.height + 4px;
+        width: root.width;
+        height: root.options.length * 30px + 8px;
+        Rectangle {
+            background: #1f242c;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Look.line;
+            VerticalLayout {
+                padding: 4px;
+                for option[i] in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: 4px;
+                    background: row.has-hover ? Look.raised : transparent;
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text: option;
+                        font-size: 12.5px;
+                        color: i == root.current ? Theme.accent : Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    row := TouchArea { clicked => { root.chosen(i); } }
+                }
+            }
+        }
+    }
+}
+
+// An on/off switch.
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    callback toggled(on: bool);
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.on ? Theme.accent : area.has-hover ? #ffffff30 : #ffffff22;
+    accessible-role: checkbox;
+    accessible-checked: root.on;
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.on ? #0b0d10 : Theme.text;
+        animate x { duration: Theme.transition; }
+    }
+    area := TouchArea { clicked => { root.toggled(!root.on); } }
+}
+
+export component Field inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> secret;
+    in-out property <string> text <=> input.text;
+    callback accepted(text: string);
+    height: 30px;
+    border-radius: 6px;
+    background: Look.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.with-alpha(0.8) : Look.line;
+    clip: true;
+    forward-focus: input;
+    if input.text == "": Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.placeholder;
+        font-size: 12.5px;
+        color: #ffffff60;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        clip: true;
+        input := TextInput {
+            // Keeps the caret in view once the text is longer than the field.
+            x: min(0px, max(parent.width - self.width - 2px, parent.width - self.caret - 12px));
+            width: max(parent.width, self.preferred-width + 2px);
+            private property <length> caret;
+            height: parent.height;
+            font-size: 12.5px;
+            color: Theme.text;
+            input-type: root.secret ? InputType.password : InputType.text;
+            selection-background-color: Theme.accent.with-alpha(0.35);
+            selection-foreground-color: Theme.text;
+            vertical-alignment: center;
+            single-line: true;
+            cursor-position-changed(p) => { self.caret = p.x; }
+            accepted => { root.accepted(self.text); }
+        }
+    }
+}
+
+// 0 to 1; reports the new value when the mouse is released.
+component Slider inherits Rectangle {
+    in property <float> value;
+    callback changed(value: float);
+    private property <float> shown: area.pressed ? clamp(area.mouse-x / root.width, 0, 1) : root.value;
+    height: 24px;
+    min-width: 200px;
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.track;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - 4px) / 2;
+        width: root.width * root.shown;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    Rectangle {
+        x: root.width * root.shown - 8px;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.text;
+    }
+    area := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up) {
+                root.changed(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+// A titled group of settings.
+component Section inherits Rectangle {
+    in property <string> title;
+    background: Look.panel;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Look.line;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+        alignment: start;
+        if root.title != "": Heading { text: root.title; }
+        @children
+    }
+}
+
+// One setting: what it is on the left, its control on the right.
+component Row inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> about;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.title; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+        if root.about != "": Note { text: root.about; }
+    }
+    @children
+}
+
+// Vertical scrolling by wheel or by its thin scrollbar.
+component Scroll inherits Rectangle {
+    clip: true;
+    flick := Flickable {
+        width: root.width;
+        height: root.height;
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, content.preferred-height);
+        content := VerticalLayout {
+            width: flick.width;
+            padding: 24px;
+            padding-right: 30px;
+            spacing: 14px;
+            alignment: start;
+            @children
+        }
+    }
+    if flick.content-height > flick.height + 1px: Rectangle {
+        x: root.width - 8px;
+        y: 4px + (root.height - 8px - self.height) * (-flick.content-y / max(1px, flick.content-height - flick.height));
+        width: 4px;
+        height: max(28px, (root.height - 8px) * flick.height / flick.content-height);
+        border-radius: 2px;
+        background: #ffffff33;
+    }
+}
+
+// --- Pages -----------------------------------------------------------------
+
+component GeneralPage inherits VerticalLayout {
+    spacing: 14px;
+    Section {
+        title: "Startup";
+        Row {
+            title: "Start with Windows";
+            about: "Show your widgets when you sign in. Also listed in Windows Settings > Apps > Startup.";
+            Switch { on: Prefs.startup; toggled(on) => { Prefs.set-startup(on); } }
+        }
+    }
+    Section {
+        title: "Layout";
+        Row {
+            title: "Arrange widgets";
+            about: Prefs.stealth ? "Widgets can be arranged in Canvas Mode." : "Drag a widget to move it, or an edge or corner to resize it. Choose Finish editing layout in the tray menu when done.";
+            Button { text: "Edit layout"; enabled: !Prefs.stealth; clicked => { Prefs.arrange(); } }
+        }
+        Row {
+            title: "Show all widgets";
+            about: "Brings back widgets hidden from the tray menu.";
+            Button { text: "Show all"; clicked => { Prefs.show-all(); } }
+        }
+    }
+    Section {
+        title: "Text size";
+        Note { text: "The size of text and controls in widgets and this window. Widgets keep their own sizes."; }
+        Choices { options: Prefs.scales; current: Prefs.scale; chosen(i) => { Prefs.set-scale(i); } }
+    }
+    Section {
+        title: "Setup";
+        Row {
+            title: "Run setup again";
+            about: "Walks through widgets, weather and appearance again. Your settings are kept until you change them.";
+            Button { text: "Run setup"; clicked => { Prefs.run-setup(); } }
+        }
+        Row {
+            title: "Settings folder";
+            about: "Where config.toml and tinkercanvas.log are kept, for backups or reporting a problem.";
+            Button { text: "Open folder"; clicked => { Prefs.open-folder(); } }
+        }
+    }
+}
+
+component WidgetsPage inherits VerticalLayout {
+    spacing: 14px;
+    Section {
+        title: "Widgets";
+        if Prefs.stealth: Note { text: "Stealth Mode is on, so widgets are put away. What you choose here shows when you return to Canvas Mode."; }
+        Note { text: "Turn widgets on or off. A widget you turn on finds a free spot on the right of your screen; move it with Edit layout. A widget you turn off keeps its place for next time."; }
+        for w[i] in Prefs.widgets: Row {
+            title: w.name;
+            about: w.about;
+            Switch { on: w.on; toggled => { Prefs.toggle-widget(i); } }
+        }
+    }
+    Section {
+        title: "Clock";
+        Row {
+            title: "Hours";
+            about: "Automatic writes the time the way your Windows region does.";
+            Choices { options: Prefs.hour-names; current: Prefs.clock-hours; chosen(i) => { Prefs.set-clock-hours(i); } }
+        }
+        Row {
+            title: "Show seconds";
+            about: "Updates every second instead of every minute.";
+            Switch { on: Prefs.clock-seconds; toggled(on) => { Prefs.set-clock-seconds(on); } }
+        }
+    }
+}
+
+component AppearancePage inherits VerticalLayout {
+    spacing: 14px;
+    Section {
+        title: "Accent colour";
+        Note { text: "Used for bars, rings, charts and highlights."; }
+        Row {
+            title: "Adaptive colour";
+            about: Prefs.adaptive ? "Colours follow your desktop wallpaper. The accent below is kept for when you turn this off."
+                : "Take colours from your desktop wallpaper, and follow it when it changes.";
+            Switch { on: Prefs.adaptive; toggled(on) => { Prefs.set-adaptive(on); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for c[i] in Prefs.accents: Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                background: c;
+                border-width: i == Prefs.accent ? 3px : swatch.has-hover ? 2px : 0px;
+                border-color: Theme.text;
+                accessible-role: button;
+                accessible-label: "Accent colour " + (i + 1);
+                swatch := TouchArea { clicked => { Prefs.set-accent(i); } }
+            }
+        }
+        Row {
+            title: "Your own colour";
+            about: "A colour code such as #6cb6ff. Press Enter to use it.";
+            hex := Field {
+                width: 120px;
+                text: Prefs.accent-hex;
+                placeholder: "#6cb6ff";
+                accepted(t) => { Prefs.set-accent-hex(t); }
+            }
+            Button { text: "Use"; clicked => { Prefs.set-accent-hex(hex.text); } }
+        }
+    }
+    Section {
+        title: "Widget surface";
+        Row {
+            title: "Opacity";
+            about: "From clear glass to solid.";
+            Slider { width: 220px; value: Prefs.opacity; changed(v) => { Prefs.set-opacity(v); } }
+        }
+        Row {
+            title: "Blur behind widgets";
+            about: "Frosted glass. Also needs Transparency effects on in Windows Settings > Personalization > Colors.";
+            Switch { on: Prefs.glass; toggled(on) => { Prefs.set-glass(on); } }
+        }
+        Row {
+            title: "Animations";
+            about: "Smooth changes. Also follows Animation effects in Windows Settings > Accessibility.";
+            Switch { on: Prefs.animations; toggled(on) => { Prefs.set-animations(on); } }
+        }
+        Row {
+            title: "Corners";
+            Choices { options: Prefs.corner-names; current: Prefs.corners; chosen(i) => { Prefs.set-corners(i); } }
+        }
+    }
+}
+
+component MonitoringPage inherits VerticalLayout {
+    spacing: 14px;
+    Section {
+        title: "How often to update";
+        Row {
+            title: "CPU, memory, GPU and network";
+            about: "Slower updates use a little less power.";
+            Select { options: Prefs.intervals; current: Prefs.interval; chosen(i) => { Prefs.set-interval(i); } }
+        }
+        Row {
+            title: "Storage";
+            Select { options: Prefs.storage-intervals; current: Prefs.storage-interval; chosen(i) => { Prefs.set-storage-interval(i); } }
+        }
+    }
+    Section {
+        title: "GPU";
+        Row {
+            title: "Graphics adapter";
+            about: "Automatic measures the one with the most memory of its own, usually the one games use.";
+            Select { options: Prefs.gpus; current: Prefs.gpu; chosen(i) => { Prefs.set-gpu(i); } }
+        }
+    }
+    Section {
+        title: "Network";
+        Row {
+            title: "Network adapter";
+            about: "Automatic follows the adapter Windows uses for the internet, such as Wi-Fi or Ethernet.";
+            Select { options: Prefs.adapters; current: Prefs.adapter; chosen(i) => { Prefs.set-adapter(i); } }
+        }
+        Row {
+            title: "Show speeds in";
+            Choices { options: Prefs.speed-names; current: Prefs.net-units; chosen(i) => { Prefs.set-net-units(i); } }
+        }
+    }
+}
+
+component WeatherPage inherits VerticalLayout {
+    in property <bool> in-setup;
+    spacing: 14px;
+    if !root.in-setup: Section {
+        Row {
+            title: "Show the Weather widget";
+            about: "Weather comes from WeatherAPI.com and needs your own free API key.";
+            Switch { on: Prefs.weather-on; toggled(on) => { Prefs.set-weather-on(on); } }
+        }
+    }
+    Section {
+        title: "1. Your WeatherAPI.com key";
+        Note {
+            text: "Create a free account at WeatherAPI.com, then copy the API key from your account page and paste it here. The free plan is plenty: the widget asks for the weather every 30 minutes, and only while you can see it.";
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button { text: "Sign up at WeatherAPI.com"; clicked => { Prefs.link("https://www.weatherapi.com/signup.aspx"); } }
+            Button { text: "Find my key"; clicked => { Prefs.link("https://www.weatherapi.com/my/"); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            key := Field {
+                horizontal-stretch: 1;
+                secret: true;
+                placeholder: Prefs.has-key ? "A key is saved. Paste a new one to replace it." : "Paste your API key";
+                accepted(t) => { Prefs.test-key(t); }
+            }
+            Button {
+                text: Prefs.busy ? "Testing…" : "Test and save";
+                primary: true;
+                enabled: !Prefs.busy && key.text != "";
+                clicked => { Prefs.test-key(key.text); }
+            }
+            if Prefs.has-key: Button { text: "Remove"; clicked => { key.text = ""; Prefs.remove-key(); } }
+        }
+        if Prefs.key-status != "": Text {
+            text: Prefs.key-status;
+            color: Prefs.key-good ? Look.good : Theme.warning;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        Note {
+            text: "Your key is kept in Windows Credential Manager for your account only. It is never written to config.toml or the log. WeatherAPI.com's terms don't allow sharing a key, so each person uses their own.";
+        }
+    }
+    Section {
+        title: "2. Your location";
+        opacity: Prefs.has-key ? 1 : 0.5;
+        Note { text: Prefs.location != "" ? "Showing the weather for " + Prefs.location + "." : "Search for your town, city or postcode."; }
+        HorizontalLayout {
+            spacing: 8px;
+            place := Field {
+                horizontal-stretch: 1;
+                placeholder: "Town, city or postcode, or latitude, longitude";
+                accepted(t) => { Prefs.search(t); }
+            }
+            Button {
+                text: "Search";
+                enabled: Prefs.has-key && !Prefs.busy && place.text != "";
+                clicked => { Prefs.search(place.text); }
+            }
+        }
+        if Prefs.search-status != "": Note { text: Prefs.search-status; }
+        for r[i] in Prefs.results: Rectangle {
+            height: 32px;
+            border-radius: 6px;
+            background: pick.has-hover ? Look.raised : Look.panel;
+            border-width: 1px;
+            border-color: Look.line;
+            Text {
+                x: 12px;
+                width: parent.width - 24px;
+                text: r;
+                color: Theme.text;
+                font-size: 12.5px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            pick := TouchArea { clicked => { Prefs.pick(i); } }
+        }
+    }
+    Section {
+        title: "3. Display";
+        Row {
+            title: "Temperature";
+            about: "Automatic uses Fahrenheit if your Windows region uses US measurements, and Celsius otherwise.";
+            Choices { options: Prefs.unit-names; current: Prefs.units; chosen(i) => { Prefs.set-units(i); } }
+        }
+        Row {
+            title: "Refresh every";
+            about: "Each refresh is one request to WeatherAPI.com.";
+            Select { options: Prefs.refresh-names; current: Prefs.refresh; chosen(i) => { Prefs.set-refresh(i); } }
+        }
+    }
+    Note {
+        text: "Weather data is powered by WeatherAPI.com and is for information only. Each request sends WeatherAPI.com your key and the chosen place, nothing else.";
+    }
+}
+
+component MoveButton inherits Rectangle {
+    in property <bool> down;
+    in property <bool> enabled;
+    callback clicked;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    opacity: root.enabled ? 1 : 0.25;
+    background: area.has-hover && root.enabled ? Look.raised : transparent;
+    accessible-role: button;
+    accessible-label: root.down ? "Move later" : "Move earlier";
+    Path {
+        width: 10px;
+        height: 6px;
+        viewbox-width: 10;
+        viewbox-height: 6;
+        stroke: Theme.text;
+        stroke-width: 1.5px;
+        commands: root.down ? "M 1 1 L 5 5 L 9 1" : "M 1 5 L 5 1 L 9 5";
+    }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component StealthPage inherits VerticalLayout {
+    spacing: 14px;
+    Section {
+        title: "What is on your desktop";
+        Choices {
+            options: ["Canvas Mode", "Stealth Mode"];
+            current: Prefs.stealth ? 1 : 0;
+            chosen(i) => { Prefs.set-stealth(i == 1); }
+        }
+        Note { text: "Canvas Mode shows your widgets where you placed them. Stealth Mode puts them away and shows one slim status bar instead, out of sight until you want it. Each keeps its own layout; colours and data choices are shared. You can also switch from the tray menu."; }
+    }
+    Section {
+        title: "Status bar";
+        Row {
+            title: "Position";
+            about: "It steps aside for fullscreen apps.";
+            Choices { options: ["Top", "Bottom"]; current: Prefs.bar-edge; chosen(i) => { Prefs.set-bar-edge(i); } }
+        }
+        Row {
+            title: "Hide the bar";
+            about: Prefs.bar-edge == 0 ? "Rest the pointer against the top of the screen to bring it in. When this is off, the bar stays and maximized windows sit below it." : "Only at the top. At the bottom, the taskbar has that edge, so the bar stays in view.";
+            if Prefs.bar-edge == 0: Switch { on: Prefs.autohide; toggled(on) => { Prefs.set-autohide(on); } }
+        }
+    }
+    Section {
+        title: "On the bar";
+        Note { text: "From left to right, spread evenly over the bar. Use the arrows to change the order."; }
+        for m in Prefs.modules: Row {
+            title: m.name;
+            about: m.about;
+            if m.on: MoveButton { enabled: !m.first; clicked => { Prefs.move-module(m.id, false); } }
+            if m.on: MoveButton { down: true; enabled: !m.last; clicked => { Prefs.move-module(m.id, true); } }
+            Switch { on: m.on; toggled => { Prefs.toggle-module(m.id); } }
+        }
+    }
+}
+
+component AboutPage inherits VerticalLayout {
+    spacing: 14px;
+    Section {
+        title: "TinkerCanvas " + Prefs.version;
+        Note { text: "Your desktop. Your canvas. Developed by bVan! Free and open source under the MIT License."; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button { text: "Website and source"; clicked => { Prefs.link("https://github.com/bVan566/tinkercanvas"); } }
+            Button { text: "Report a problem"; clicked => { Prefs.link("https://github.com/bVan566/tinkercanvas/issues"); } }
+        }
+    }
+    Section {
+        title: "Credits";
+        Note { text: "Built with Slint (slint.dev), used under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0."; }
+        Note { text: "Weather data powered by WeatherAPI.com."; }
+        Note { text: "Every third-party component and its licence is listed in THIRD-PARTY-NOTICES.txt beside the program."; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button { text: "Slint"; clicked => { Prefs.link("https://slint.dev"); } }
+            Button { text: "WeatherAPI.com"; clicked => { Prefs.link("https://www.weatherapi.com/"); } }
+        }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    height: 34px;
+    border-radius: 6px;
+    background: root.selected ? Theme.accent.with-alpha(0.18) : area.has-hover ? Look.raised : transparent;
+    accessible-role: tab;
+    accessible-label: root.text;
+    Rectangle {
+        x: 0;
+        y: 9px;
+        width: 3px;
+        height: parent.height - 18px;
+        border-radius: 1.5px;
+        background: root.selected ? Theme.accent : transparent;
+    }
+    Text {
+        x: 14px;
+        text: root.text;
+        color: root.selected ? Theme.text : Theme.muted;
+        font-size: 13px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// --- The window ------------------------------------------------------------
+
+export component SettingsWindow inherits Window {
+    background: Look.backdrop;
+    default-font-family: Theme.font;
+    preferred-width: 860px;
+    preferred-height: 620px;
+
+    private property <[string]> pages: ["General", "Widgets", "Appearance", "Monitoring", "Weather", "Stealth Mode", "About"];
+    private property <[string]> steps: ["Welcome", "Widgets", "Weather", "Appearance", "Finish"];
+
+    // Settings: pages on the left, the chosen page on the right.
+    if !Prefs.wizard: HorizontalLayout {
+        Rectangle {
+            width: 200px;
+            background: Look.side;
+            VerticalLayout {
+                padding: 16px;
+                padding-top: 22px;
+                spacing: 4px;
+                alignment: start;
+                Text { text: "TinkerCanvas"; color: Theme.text; font-size: 16px; font-weight: 600; }
+                Text { text: "Settings"; color: Theme.muted; font-size: 12px; }
+                Rectangle { height: 14px; }
+                for p[i] in root.pages: NavItem {
+                    text: p;
+                    selected: i == Prefs.page;
+                    clicked => { Prefs.go(i); }
+                }
+            }
+        }
+        Scroll {
+            horizontal-stretch: 1;
+            Title { text: root.pages[Prefs.page]; }
+            if Prefs.page == 0: GeneralPage { }
+            if Prefs.page == 1: WidgetsPage { }
+            if Prefs.page == 2: AppearancePage { }
+            if Prefs.page == 3: MonitoringPage { }
+            if Prefs.page == 4: WeatherPage { }
+            if Prefs.page == 5: StealthPage { }
+            if Prefs.page == 6: AboutPage { }
+        }
+    }
+
+    // Setup: one step at a time, every step can be skipped.
+    if Prefs.wizard: VerticalLayout {
+        Rectangle {
+            height: 64px;
+            background: Look.side;
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text { text: "Set up TinkerCanvas"; color: Theme.text; font-size: 16px; font-weight: 600; }
+                    Text {
+                        text: "Step " + (Prefs.step + 1) + " of " + root.steps.length + ": " + root.steps[Prefs.step];
+                        color: Theme.muted;
+                        font-size: 12px;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 6px;
+                    for s[i] in root.steps: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: i <= Prefs.step ? Theme.accent : Look.line;
+                    }
+                }
+            }
+        }
+        Scroll {
+            vertical-stretch: 1;
+            if Prefs.step == 0: VerticalLayout {
+                spacing: 14px;
+                Title { text: Prefs.upgraded ? "TinkerCanvas has been updated" : "Welcome to TinkerCanvas"; }
+                if Prefs.upgraded: Note {
+                    text: "Your settings and widget positions were kept. Version " + Prefs.version + " adds Wallpaper Studio (collections of your pictures as a slideshow and a screen saver; open it from the tray menu) and Stealth Mode (a slim status bar in place of the widgets; see Settings > Stealth Mode). Recent versions also brought GPU, Network, Weather, Clock and Recycle Bin widgets, adaptive colour and this Settings window. This short setup shows what's new; every step can be skipped.";
+                }
+                if !Prefs.upgraded: Note {
+                    text: "TinkerCanvas puts small widgets on your desktop. This short setup picks your widgets, sets up the weather if you want it, and chooses a look. Every step can be skipped, and everything can be changed later in Settings.";
+                }
+                Section {
+                    title: "Where to find things";
+                    Note { text: "TinkerCanvas lives in the notification area of the taskbar (three small bars; it may be in the overflow arrow). Click it for the menu, including Settings."; }
+                    Note { text: "Right-click any widget for its options, Settings, Edit layout and Remove."; }
+                }
+            }
+            if Prefs.step == 1: VerticalLayout {
+                spacing: 14px;
+                Title { text: "Choose your widgets"; }
+                WidgetsPage { }
+            }
+            if Prefs.step == 2: VerticalLayout {
+                spacing: 14px;
+                Title { text: "Weather"; }
+                Note { text: "Optional. Weather needs your own free WeatherAPI.com key. Choose Next to skip it; you can set it up later in Settings > Weather."; }
+                WeatherPage { in-setup: true; }
+            }
+            if Prefs.step == 3: VerticalLayout {
+                spacing: 14px;
+                Title { text: "Choose a look"; }
+                AppearancePage { }
+            }
+            if Prefs.step == 4: VerticalLayout {
+                spacing: 14px;
+                Title { text: "You're all set"; }
+                Section {
+                    Row {
+                        title: "Start with Windows";
+                        about: "Show your widgets when you sign in.";
+                        Switch { on: Prefs.startup; toggled(on) => { Prefs.set-startup(on); } }
+                    }
+                    Row {
+                        title: "Arrange your widgets";
+                        about: "Closes setup and lets you drag and resize widgets. Choose Finish editing layout in the tray menu when done.";
+                        Button { text: "Arrange now"; clicked => { Prefs.finish(); Prefs.arrange(); } }
+                    }
+                }
+                Note { text: "Open Settings any time from the tray icon or by right-clicking a widget."; }
+            }
+        }
+        Rectangle {
+            height: 60px;
+            background: Look.side;
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 15px;
+                padding-bottom: 15px;
+                spacing: 8px;
+                if Prefs.step < root.steps.length - 1: Button { text: "Skip setup"; clicked => { Prefs.skip(); } }
+                Rectangle { horizontal-stretch: 1; }
+                if Prefs.step > 0: Button { text: "Back"; clicked => { Prefs.back(); } }
+                if Prefs.step < root.steps.length - 1: Button { text: "Next"; primary: true; clicked => { Prefs.next(); } }
+                if Prefs.step == root.steps.length - 1: Button { text: "Finish"; primary: true; clicked => { Prefs.finish(); } }
+            }
+        }
+    }
+}

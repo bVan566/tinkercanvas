@@ -2,8 +2,12 @@
 # Edit, save, then choose "Reload configuration" from the tray icon.
 # An invalid value falls back to its default and is noted in tinkercanvas.log.
 
+[desktop]
+mode = "canvas"          # or "stealth": a slim status bar that hides, instead of widgets
+
 [appearance]
 accent = "#6cb6ff"
+adaptive_color = false   # take colours from the desktop wallpaper instead of accent
 surface_opacity = 0.45   # 0 = clear glass, 1 = solid
 corner_radius = 12
 interface_scale = 1.0    # text, controls and spacing; widget sizes are unaffected
@@ -18,6 +22,13 @@ storage_interval_s = 30
 # layout editing mode. Units are 1/96 inch, from the top-left of the monitor's
 # work area. Delete x and y to return a widget to its default place.
 
+# The status bar of Stealth Mode. Adapters, units, hours and the weather's place
+# are those of the widgets below.
+[stealth.bar]
+# edge = "bottom"        # above the taskbar; otherwise the top of the screen
+# autohide = false       # keep the bar in view; at the bottom it always is
+# modules = ["cpu", "memory", "gpu", "storage", "network", "clock", "media", "sound", "weather", "wallpaper", "tools"]
+
 [widgets.cpu]
 enabled = true
 
@@ -26,3 +37,50 @@ enabled = true
 
 [widgets.storage]
 enabled = true
+
+# Added in 0.3. Turn these on from the tray icon's Widgets menu; right-click a
+# widget for its own settings, which are saved here.
+
+[widgets.gpu]
+enabled = false
+# adapter = "NVIDIA GeForce RTX 4070"   # by name; otherwise the one with the most memory
+
+[widgets.network]
+enabled = false
+# adapter = "Wi-Fi"     # by name; otherwise the one Windows uses for the internet
+# units = "bytes"       # MB/s instead of Mb/s
+
+[widgets.weather]
+enabled = false
+# Set up in Settings > Weather. Your WeatherAPI.com key is kept in Windows
+# Credential Manager, not here. Each refresh sends WeatherAPI the key and this
+# place only.
+# location = "Oslo, Norway"
+# latitude = 59.9127
+# longitude = 10.7461
+# units = "fahrenheit"  # or "celsius"
+# refresh_minutes = 30  # 10 to 360
+
+[widgets.clock]
+enabled = false
+# hours = "12"    # or "24"; leave out to follow the Windows region
+# seconds = true
+
+[widgets.recycle]
+enabled = false
+
+# The desktop module, and the settings of Wallpaper Studio. Your collections are
+# in data\wallpapers; the pictures themselves stay where they are.
+[widgets.wallpaper]
+enabled = false
+# minutes = 30            # between two wallpapers, from 1
+# fit = "auto"            # or "fill", "smart", "original", "colour", "blur", "mirror"
+# auto_crop = 0.3         # the most that "auto" may cut off; otherwise it shows the whole picture
+# auto_backdrop = "blur"  # around it then; or "colour", "mirror", "black"
+# pause_fullscreen = false  # change the wallpaper behind fullscreen apps too
+# each_screen = true      # a different picture on each screen
+# seasons = false         # ignore the collections' seasons
+# cache_mb = 500          # space for prepared pictures
+# saver_collection = "c1" # the screen saver's pictures; otherwise the collection on the desktop
+# saver_seconds = 20      # between two pictures of the screen saver
+# hide = ["shuffle"]      # leave out of the module: picture, collection, steps, play, shuffle, favourite, studio

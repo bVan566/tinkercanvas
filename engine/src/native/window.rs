@@ -4,6 +4,8 @@
 //! child on top presents what Slint rendered, with per-pixel alpha. The child
 //! never handles input itself.
 
+use super::app_window::special_key;
+use super::appbar::{self, Edge, WM_APPBAR};
 use super::glass::{Backdrop, Glass};
 use super::instance;
 use super::renderer::{Surface, physical};
@@ -18,7 +20,10 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
 use windows::Win32::Graphics::Gdi::{ScreenToClient, ValidateRect};
 use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
-use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_ESCAPE,
+    VK_SPACE,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
@@ -34,6 +39,10 @@ pub enum Level {
     Bottom,
     /// Above everything: while editing, or while Show Desktop would hide it.
     Raised,
+    /// Docked to a screen edge, above everything but fullscreen applications.
+    Docked,
+    /// A panel that takes the focus, and is closed when it loses it.
+    Popup,
 }
 
 /// Decisions a widget window leaves to its owner.
@@ -42,6 +51,12 @@ pub trait WindowDelegate {
     /// Adjusts a rectangle being dragged.
     fn constrain(&self, id: &'static str, rect: PhysicalRect, edges: Edges) -> PhysicalRect;
     fn drag_finished(&self, id: &'static str, rect: PhysicalRect);
+    /// The widget was right-clicked outside layout editing.
+    fn context_menu(&self, id: &'static str);
+    /// Windows has news for a docked window: an `ABN_` code.
+    fn dock_news(&self, code: u32);
+    /// A popup lost the focus, or Escape was pressed in it.
+    fn dismiss(&self, id: &'static str);
 }
 
 pub struct WidgetWindow {
@@ -58,16 +73,23 @@ pub struct WidgetWindow {
     level: Cell<Level>,
     drag_origin: Cell<(POINT, PhysicalRect)>,
     tracking_leave: Cell<bool>,
+    visible: Cell<bool>,
+    /// The strip of the screen edge reserved for a docked window.
+    reserved: Cell<Option<(Edge, PhysicalRect)>>,
+    /// Only its lower part is shown; see [`WidgetWindow::slide`].
+    cut: Cell<bool>,
 }
 
 impl WidgetWindow {
     pub fn new(
         id: &'static str,
+        level: Level,
         adapter: Rc<MinimalSoftwareWindow>,
         delegate: Weak<dyn WindowDelegate>,
     ) -> Result<Rc<Self>> {
         register_classes();
-        let ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE; // no taskbar entry, no focus
+        // No taskbar entry, and no focus.
+        let ex = if level == Level::Popup { WS_EX_TOOLWINDOW } else { WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE };
         unsafe {
             let title = windows::core::HSTRING::from(format!("{}: {id}", crate::app::app().name));
             let style = WS_POPUP | WS_CLIPCHILDREN;
@@ -75,20 +97,7 @@ impl WidgetWindow {
             // Makes DWM honour the window's (empty) alpha channel.
             let all = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
             DwmExtendFrameIntoClientArea(hwnd, &all)?;
-            let content = CreateWindowExW(
-                WS_EX_LAYERED,
-                CONTENT,
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE,
-                0,
-                0,
-                1,
-                1,
-                Some(hwnd),
-                None,
-                Some(instance()),
-                None,
-            )?;
+            let content = create_content(hwnd)?;
             let window = Rc::new(Self {
                 id,
                 hwnd,
@@ -99,14 +108,45 @@ impl WidgetWindow {
                 backdrop: RefCell::default(),
                 scale: Cell::new(1.0),
                 radius: Cell::new(0.0),
-                level: Cell::new(Level::Bottom),
+                level: Cell::new(level),
                 drag_origin: Cell::default(),
                 tracking_leave: Cell::new(false),
+                visible: Cell::new(false),
+                reserved: Cell::default(),
+                cut: Cell::default(),
             });
             // Cleared in Drop, before the allocation goes away.
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::as_ptr(&window) as isize);
             Ok(window)
         }
+    }
+
+    /// Reserves a strip along an edge of the monitor with these bounds, and
+    /// returns where it is. Cheap when nothing changed. Windows may send this
+    /// thread messages meanwhile, so the state is stored before each request.
+    pub fn reserve(&self, edge: Edge, bounds: PhysicalRect, thickness: i32) -> PhysicalRect {
+        if self.reserved.get().is_none() && !appbar::register(self.hwnd) {
+            return edge.strip(bounds, thickness); // shown all the same, over other windows
+        }
+        let before = self.reserved.get();
+        let rect = appbar::query(self.hwnd, edge, bounds, thickness);
+        self.reserved.set(Some((edge, rect)));
+        if before != Some((edge, rect)) {
+            appbar::claim(self.hwnd, edge, rect);
+        }
+        rect
+    }
+
+    /// Gives the strip back.
+    pub fn release(&self) {
+        if self.reserved.take().is_some() {
+            appbar::remove(self.hwnd);
+        }
+    }
+
+    /// Explorer restarted and knows of no strip.
+    pub fn forget_reservation(&self) {
+        self.reserved.set(None);
     }
 
     pub fn hwnd(&self) -> HWND {
@@ -128,13 +168,38 @@ impl WidgetWindow {
         self.radius.set(radius * scale);
         let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER;
         unsafe {
+            if self.cut.replace(false) {
+                let _ = SetWindowPos(self.content, None, 0, 0, 0, 0, flags | SWP_NOSIZE);
+            }
             let _ = SetWindowPos(self.hwnd, None, rect.left, rect.top, rect.width(), rect.height(), flags);
         }
         self.fit(rect.width(), rect.height()); // WM_SIZE is not sent when the size is unchanged
     }
 
+    /// Shows the lower `share` of the window, from 0 to 1, against its top edge:
+    /// a strip on its way in or out. It never reaches beyond its own place, so
+    /// nothing is seen of it on a monitor above.
+    pub fn slide(&self, share: f32) {
+        let (width, full) = self.surface.borrow().size();
+        let part = ((full as f32 * share).round() as i32).clamp(1, full);
+        self.cut.set(part < full);
+        let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER;
+        unsafe {
+            let _ = SetWindowPos(self.content, None, 0, part - full, 0, 0, flags | SWP_NOSIZE);
+            let _ = SetWindowPos(self.hwnd, None, 0, 0, width, part, flags | SWP_NOMOVE);
+        }
+    }
+
+    /// The pointer is held down on something in it.
+    pub fn held(&self) -> bool {
+        unsafe { GetCapture() == self.hwnd }
+    }
+
     /// Matches surface, child and backdrop to the outer window's size.
     fn fit(&self, width: i32, height: i32) {
+        if self.cut.get() {
+            return;
+        }
         if self.surface.borrow().size() != (width, height) && width > 0 && height > 0 {
             let Ok(next) = Surface::new(width, height) else { return };
             self.surface.replace(next);
@@ -177,10 +242,57 @@ impl WidgetWindow {
     }
 
     pub fn set_visible(&self, visible: bool) {
+        // A docked window is asked again at every look around.
+        if self.visible.replace(visible) == visible && self.level.get() == Level::Docked {
+            return;
+        }
         unsafe {
             let _ = ShowWindow(self.hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
         }
         self.apply_level();
+    }
+
+    /// Takes the keyboard, for a popup the user just asked for.
+    pub fn take_focus(&self) {
+        let _ = unsafe { SetForegroundWindow(self.hwnd) };
+    }
+
+    fn dismiss(&self) {
+        if let Some(d) = self.delegate.upgrade() {
+            d.dismiss(self.id);
+        }
+    }
+
+    /// The keyboard, the pointer held outside the window and the focus, which
+    /// only a popup has.
+    fn handle_popup(&self, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_MOUSEACTIVATE => return Some(LRESULT(MA_ACTIVATE as isize)),
+            WM_ACTIVATE if w.0 as u32 & 0xffff == WA_INACTIVE => self.dismiss(),
+            WM_SETFOCUS => self.adapter.dispatch_event(WindowEvent::WindowActiveChanged(true)),
+            WM_KILLFOCUS => self.adapter.dispatch_event(WindowEvent::WindowActiveChanged(false)),
+            WM_CLOSE | WM_KEYDOWN if msg == WM_CLOSE || w.0 == VK_ESCAPE.0 as usize => {
+                self.dismiss();
+                return Some(LRESULT(0));
+            }
+            WM_KEYDOWN | WM_KEYUP => {
+                let text =
+                    if w.0 == VK_SPACE.0 as usize { Some(" ".into()) } else { special_key(VIRTUAL_KEY(w.0 as u16)) };
+                if let Some(text) = text {
+                    self.adapter.dispatch_event(match msg {
+                        WM_KEYUP => WindowEvent::KeyReleased { text },
+                        _ if l.0 & (1 << 30) != 0 => WindowEvent::KeyPressRepeated { text },
+                        _ => WindowEvent::KeyPressed { text },
+                    });
+                }
+                return Some(LRESULT(0));
+            }
+            WM_LBUTTONDOWN => drop(unsafe { SetCapture(self.hwnd) }), // a slider may be dragged past the edge
+            WM_LBUTTONUP => drop(unsafe { ReleaseCapture() }),
+            WM_RBUTTONUP => return Some(LRESULT(0)), // a menu would take the focus
+            _ => {}
+        }
+        None
     }
 
     pub fn level(&self) -> Level {
@@ -196,7 +308,7 @@ impl WidgetWindow {
     fn apply_level(&self) {
         let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
         unsafe {
-            if self.level.get() == Level::Raised {
+            if self.level.get() != Level::Bottom {
                 let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
             } else {
                 // Leaves the topmost band first; HWND_BOTTOM alone may not.
@@ -270,6 +382,11 @@ impl WidgetWindow {
     fn handle(&self, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         const DONE: Option<LRESULT> = Some(LRESULT(0));
         const TRUE: Option<LRESULT> = Some(LRESULT(1));
+        if self.level.get() == Level::Popup
+            && let Some(done) = self.handle_popup(msg, w, l)
+        {
+            return Some(done);
+        }
         match msg {
             WM_NCHITTEST => Some(LRESULT(if self.editing() { self.hit_test(l) } else { HTCLIENT } as isize)),
             WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
@@ -279,6 +396,16 @@ impl WidgetWindow {
                 if !pos.flags.contains(SWP_NOZORDER) && pos.hwndInsertAfter != HWND_NOTOPMOST {
                     pos.hwndInsertAfter = HWND_BOTTOM;
                 }
+                None
+            }
+            WM_APPBAR => {
+                if let Some(d) = self.delegate.upgrade() {
+                    d.dock_news(w.0 as u32);
+                }
+                DONE
+            }
+            WM_WINDOWPOSCHANGED if self.reserved.get().is_some() => {
+                appbar::moved(self.hwnd);
                 None
             }
             WM_SIZE => {
@@ -343,12 +470,27 @@ impl WidgetWindow {
                 DONE
             }
             WM_LBUTTONDOWN | WM_LBUTTONUP => {
+                // A slider may be dragged past the edge of the strip.
+                if self.level.get() == Level::Docked {
+                    if msg == WM_LBUTTONDOWN {
+                        unsafe { SetCapture(self.hwnd) };
+                    } else {
+                        let _ = unsafe { ReleaseCapture() };
+                    }
+                }
                 let (position, button) = (self.pointer(l), PointerEventButton::Left);
                 self.adapter.dispatch_event(if msg == WM_LBUTTONDOWN {
                     WindowEvent::PointerPressed { position, button }
                 } else {
                     WindowEvent::PointerReleased { position, button }
                 });
+                DONE
+            }
+            WM_RBUTTONDOWN => DONE,
+            WM_RBUTTONUP => {
+                if let Some(d) = self.delegate.upgrade().filter(|d| !d.editing()) {
+                    d.context_menu(self.id);
+                }
                 DONE
             }
             WM_MOUSEWHEEL => {
@@ -371,6 +513,8 @@ impl WidgetWindow {
 
 impl Drop for WidgetWindow {
     fn drop(&mut self) {
+        self.release();
+        super::renderer::retire(&self.adapter);
         self.backdrop.take();
         unsafe {
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
@@ -397,6 +541,16 @@ fn register_classes() {
             });
         }
     });
+}
+
+/// A layered child that presents a [`Surface`] with per-pixel alpha over its
+/// parent's backdrop, and leaves all input to the parent.
+pub(super) fn create_content(parent: HWND) -> Result<HWND> {
+    register_classes();
+    let (ex, style) = (WS_EX_LAYERED, WS_CHILD | WS_VISIBLE);
+    unsafe {
+        CreateWindowExW(ex, CONTENT, PCWSTR::null(), style, 0, 0, 1, 1, Some(parent), None, Some(instance()), None)
+    }
 }
 
 type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;

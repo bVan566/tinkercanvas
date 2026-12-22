@@ -2,14 +2,23 @@
 //! any widget displays.
 
 pub mod app_window;
+pub mod appbar;
 mod clipboard;
+pub mod curtain;
 pub mod desktop;
 pub mod dialog;
 pub mod display;
 pub mod glass;
+pub mod menu;
+pub mod power;
+pub mod prompt;
 pub mod renderer;
+pub mod screens;
+pub mod screensaver;
+pub mod sensor;
 pub mod startup;
 pub mod tray;
+pub mod wallpaper;
 pub mod window;
 
 use crate::layout::PhysicalRect;

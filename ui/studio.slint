@@ -1,0 +1,795 @@
+// Wallpaper Studio: collections of pictures, how each is fitted to the screen,
+// and the slideshow. The program fills `Studio` and carries out its callbacks;
+// nothing here reads or writes files.
+
+import { Theme } from "@engine/theme.slint";
+import { Look, Heading, Button, Note, Choices, Field, Select, Switch } from "settings.slint";
+import { Icon, IconButton, Press, Slider } from "controls.slint";
+
+export struct CollectionRow {
+    name: string,
+    about: string,
+    icon: string,
+    playing: bool,
+}
+
+export struct PictureTile {
+    // Its place among all that are listed.
+    index: int,
+    name: string,
+    about: string,
+    picture: image,
+    has-picture: bool,
+    trouble: bool,
+    favourite: bool,
+    shown: bool, // is the wallpaper now
+    own-fit: bool,
+}
+
+export global Studio {
+    // 0 a collection, 1 one picture, 2 the settings
+    in-out property <int> view;
+
+    in property <[CollectionRow]> collections;
+    in property <int> selected;
+    in property <string> name;
+    in property <string> facts;
+    in property <bool> own; // can be changed, unlike "All pictures"
+    in property <bool> playing-this;
+    in property <[string]> folders;
+    in property <int> season-from; // 0 for none, then the months
+    in property <int> season-to;
+    in property <bool> scanning;
+
+    // Only the tiles near the part that is seen, of `total`.
+    in property <[PictureTile]> tiles;
+    in property <int> total;
+    in-out property <string> search;
+    in-out property <int> filter;
+    in-out property <length> scroll;
+    out property <[string]> filters: ["All", "Wide", "Tall", "Square", "Favourites"];
+    callback seen(first: int, count: int);
+
+    // One picture.
+    in property <string> title;
+    in property <string> about;
+    in property <string> place;
+    in property <image> before;
+    in property <image> after;
+    in property <bool> has-after;
+    in property <float> before-aspect: 1.5;
+    in property <float> screen-aspect: 1.778;
+    in property <string> trouble;
+    in property <bool> favourite;
+    in property <bool> shown;
+    in property <int> method; // 0 follows the general choice
+    in property <[string]> methods;
+    in property <string> method-about;
+    in property <float> zoom;
+    in property <float> across;
+    in property <float> down;
+    in property <int> backdrop;
+    out property <[string]> backdrops: ["Blur", "Colours", "Mirror", "Black"];
+    in property <[string]> screens;
+    in-out property <int> screen;
+
+    // The slideshow.
+    in property <string> now-title;
+    in property <string> now-about;
+    in property <image> now-picture;
+    in property <bool> now-has-picture;
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <bool> can-go-back;
+
+    // The settings.
+    in property <[string]> intervals;
+    in property <int> interval;
+    in property <[string]> general-methods;
+    in property <int> general-method;
+    in property <int> auto-crop;
+    in property <int> auto-backdrop;
+    in property <bool> considerate;
+    in property <bool> each-screen;
+    in property <bool> seasons;
+    in property <int> cache-limit;
+    in property <string> cache-size;
+    in property <bool> adaptive;
+    in property <bool> can-give-back;
+
+    // The screen saver.
+    in property <bool> saver;
+    in property <string> saver-about;
+    in property <[string]> saver-waits;
+    in property <int> saver-wait;
+    in property <[string]> saver-intervals;
+    in property <int> saver-interval;
+    in property <[string]> saver-choices;
+    in property <int> saver-choice;
+
+    in property <string> status;
+    in property <bool> warn;
+
+    callback select(i: int);
+    callback new-collection();
+    callback rename();
+    callback remove();
+    callback add-images();
+    callback add-folder();
+    callback remove-folder(i: int);
+    callback play-this();
+    callback set-season(from: int, to: int);
+    callback filtered();
+
+    callback open(i: int);
+    callback use(i: int);
+    callback step(by: int);
+    callback done();
+    callback show-on(screen: int);
+    callback toggle-favourite();
+    callback set-method(i: int);
+    callback adjust(zoom: float, across: float, down: float);
+    callback set-backdrop(i: int);
+    callback reveal();
+    callback drop();
+
+    callback previous();
+    callback next();
+    callback toggle-play();
+    callback toggle-shuffle();
+    callback open-now();
+
+    callback open-settings();
+    callback set-interval(i: int);
+    callback set-general-method(i: int);
+    callback set-auto-crop(i: int);
+    callback set-auto-backdrop(i: int);
+    callback set-considerate(on: bool);
+    callback set-each-screen(on: bool);
+    callback set-seasons(on: bool);
+    callback set-cache-limit(i: int);
+    callback clear-cache();
+    callback set-adaptive(on: bool);
+    callback give-back();
+    callback set-saver(on: bool);
+    callback set-saver-wait(i: int);
+    callback set-saver-interval(i: int);
+    callback set-saver-choice(i: int);
+    callback show-saver();
+    callback screen-off();
+}
+
+component CollectionItem inherits Rectangle {
+    in property <CollectionRow> item;
+    in property <bool> selected;
+    callback clicked;
+    height: 46px;
+    border-radius: 6px;
+    background: root.selected ? Theme.accent.with-alpha(0.18) : area.has-hover ? Look.raised : transparent;
+    accessible-role: button;
+    accessible-label: root.item.name;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: 0;
+        y: 11px;
+        width: 3px;
+        height: parent.height - 22px;
+        border-radius: 1.5px;
+        background: root.selected ? Theme.accent : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 10px;
+        Icon { text: root.item.icon; color: root.selected ? Theme.accent : Theme.muted; width: 16px; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.item.name; color: Theme.text; font-size: 13px; overflow: elide; }
+            Text { text: root.item.about; color: Theme.muted; font-size: 11px; overflow: elide; }
+        }
+        if root.item.playing: Icon { text: "\u{e768}"; font-size: 10px; color: Theme.accent; width: 12px; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Bar inherits Rectangle {
+    in property <length> content;
+    in-out property <length> at; // how far it is scrolled, from 0 down
+    private property <length> hidden: max(0px, root.content - root.height);
+    private property <length> room: max(1px, root.height - grip.height);
+    width: 8px;
+    grip := Rectangle {
+        x: 1px;
+        y: root.hidden > 0px ? root.room * (-root.at / root.hidden) : 0px;
+        width: 6px;
+        height: max(28px, root.height * min(1, root.height / max(1px, root.content)));
+        visible: root.hidden > 1px;
+        border-radius: 3px;
+        background: drag.has-hover || drag.pressed ? #ffffff66 : #ffffff33;
+        drag := TouchArea {
+            moved => {
+                root.at = clamp(root.at - (self.mouse-y - self.pressed-y) * (root.hidden / root.room), -root.hidden, 0px);
+            }
+        }
+    }
+}
+
+component Scrolled inherits Rectangle {
+    in property <length> content;
+    clip: true;
+    flick := Flickable {
+        x: 0;
+        width: root.width - 14px;
+        height: root.height;
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, root.content);
+        @children
+    }
+    Bar { x: root.width - 8px; height: root.height; content: root.content; at <=> flick.content-y; }
+}
+
+component Tile inherits Rectangle {
+    in property <PictureTile> tile;
+    callback clicked;
+    callback use;
+    border-radius: 8px;
+    background: area.has-hover ? Look.raised : transparent;
+    border-width: 1px;
+    border-color: root.tile.shown ? Theme.accent.with-alpha(0.8) : transparent;
+    accessible-role: button;
+    accessible-label: root.tile.name;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: 6px;
+        y: 6px;
+        width: 176px;
+        height: 99px;
+        border-radius: 6px;
+        background: root.tile.has-picture ? transparent : #ffffff0a;
+        if root.tile.has-picture: Image { width: 100%; height: 100%; source: root.tile.picture; image-fit: fill; }
+        if !root.tile.has-picture: Icon {
+            text: root.tile.trouble ? "\u{e7ba}" : "\u{e8b9}";
+            font-size: 22px;
+            color: root.tile.trouble ? Theme.warning : #ffffff40;
+        }
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+        double-clicked => { root.use(); }
+    }
+    if root.tile.favourite: Rectangle {
+        x: 154px;
+        y: 12px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: #0b0d10b0;
+        Icon { text: "\u{eb52}"; font-size: 11px; color: Theme.accent; }
+    }
+    HorizontalLayout {
+        x: 8px;
+        y: 108px;
+        width: root.width - 16px;
+        height: 18px;
+        spacing: 4px;
+        Text { text: root.tile.name; color: Theme.text; font-size: 12px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+        if root.tile.own-fit: Icon { text: "\u{e7a8}"; font-size: 11px; color: Theme.muted; width: 14px; }
+    }
+    Text {
+        x: 8px;
+        y: 125px;
+        width: root.width - 16px;
+        text: root.tile.about;
+        color: root.tile.trouble ? Theme.warning : Theme.muted;
+        font-size: 11px;
+        overflow: elide;
+    }
+}
+
+component CollectionView inherits VerticalLayout {
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: Studio.name; color: Theme.text; font-size: 20px; font-weight: 600; overflow: elide; }
+            Text { text: Studio.facts; color: Theme.muted; font-size: 12px; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: start;
+            Button {
+                text: Studio.playing-this ? "Playing" : "Play this collection";
+                primary: !Studio.playing-this;
+                enabled: !Studio.playing-this && Studio.total > 0;
+                clicked => { Studio.play-this(); }
+            }
+        }
+    }
+    if Studio.own: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Button { text: "Add pictures…"; clicked => { Studio.add-images(); } }
+        Button { text: "Add a folder…"; clicked => { Studio.add-folder(); } }
+        Button { text: "Rename…"; clicked => { Studio.rename(); } }
+        Button { text: "Remove…"; clicked => { Studio.remove(); } }
+        Rectangle { width: 8px; }
+        Text { text: "Season"; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+        Select {
+            width: 120px;
+            options: ["None", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            current: Studio.season-from;
+            chosen(i) => { Studio.set-season(i, i == 0 ? 0 : Studio.season-to == 0 ? i : Studio.season-to); }
+        }
+        if Studio.season-from > 0: Text { text: "to"; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+        if Studio.season-from > 0: Select {
+            width: 120px;
+            options: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            current: Studio.season-to - 1;
+            chosen(i) => { Studio.set-season(Studio.season-from, i + 1); }
+        }
+    }
+    if Studio.folders.length > 0: HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for folder[i] in Studio.folders: Rectangle {
+            height: 26px;
+            max-width: 260px;
+            border-radius: 13px;
+            background: Look.panel;
+            border-width: 1px;
+            border-color: Look.line;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 2px;
+                spacing: 6px;
+                Icon { text: "\u{e8b7}"; font-size: 12px; color: Theme.muted; }
+                Text { text: folder; color: Theme.text; font-size: 11.5px; vertical-alignment: center; overflow: elide; }
+                IconButton { width: 22px; height: 24px; size: 9px; name: "Stop using this folder"; icon: "\u{e711}"; clicked => { Studio.remove-folder(i); } }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Field {
+            width: 220px;
+            placeholder: "Search by name";
+            text <=> Studio.search;
+            changed text => { Studio.filtered(); }
+        }
+        Choices { options: Studio.filters; current: Studio.filter; chosen(i) => { Studio.filter = i; Studio.filtered(); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    grid := Rectangle {
+        vertical-stretch: 1;
+        clip: true;
+        private property <int> columns: max(1, floor((self.width - 14px) / 196px));
+        private property <length> content: ceil(Studio.total / self.columns) * 152px;
+        // Whole rows, and one more on both sides.
+        private property <int> first: max(0, floor(-Studio.scroll / 152px) - 1) * self.columns;
+        private property <int> count: (ceil(self.height / 152px) + 3) * self.columns;
+        private property <int> asked: self.first * 1000 + self.count;
+        function ask() { Studio.seen(self.first, self.count); }
+        init => { self.ask(); }
+        changed asked => { self.ask(); }
+        flick := Flickable {
+            x: 0;
+            width: grid.width - 14px;
+            height: grid.height;
+            interactive: false;
+            content-width: self.width;
+            content-height: max(self.height, grid.content);
+            content-y <=> Studio.scroll;
+            for tile in Studio.tiles: Tile {
+                x: mod(tile.index, grid.columns) * 196px;
+                y: floor(tile.index / grid.columns) * 152px;
+                width: 188px;
+                height: 146px;
+                tile: tile;
+                clicked => { Studio.open(tile.index); }
+                use => { Studio.use(tile.index); }
+            }
+        }
+        Bar { x: grid.width - 8px; height: grid.height; content: grid.content; at <=> Studio.scroll; }
+        if Studio.total == 0: VerticalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            spacing: 8px;
+            Icon { text: "\u{e8b9}"; font-size: 36px; color: #ffffff40; }
+            Text {
+                text: Studio.search != "" || Studio.filter != 0 ? "Nothing here matches"
+                    : Studio.scanning ? "Looking for pictures…"
+                    : Studio.own ? "Add pictures, or a folder that is followed as it changes" : "No pictures yet";
+                color: Theme.muted;
+                font-size: 13px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+component Amount inherits HorizontalLayout {
+    in property <string> title;
+    in property <float> value;
+    in property <float> least;
+    in property <float> most: 1;
+    in property <string> said;
+    callback picked(value: float);
+    spacing: 10px;
+    height: 26px;
+    Text { text: root.title; width: 92px; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+    Slider {
+        width: 240px;
+        name: root.title;
+        value: (root.value - root.least) / (root.most - root.least);
+        picked(v) => { root.picked(root.least + v * (root.most - root.least)); }
+    }
+    Text { text: root.said; width: 60px; color: Theme.text; font-size: 12px; vertical-alignment: center; }
+}
+
+component PictureView inherits FocusScope {
+    init => { self.focus(); }
+    key-pressed(e) => {
+        if e.text == Key.Escape {
+            Studio.done();
+            return accept;
+        }
+        if e.text == Key.LeftArrow {
+            Studio.step(-1);
+            return accept;
+        }
+        if e.text == Key.RightArrow {
+            Studio.step(1);
+            return accept;
+        }
+        reject
+    }
+    VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: Studio.title; color: Theme.text; font-size: 20px; font-weight: 600; overflow: elide; }
+                Text { text: Studio.about; color: Theme.muted; font-size: 12px; overflow: elide; }
+            }
+            VerticalLayout {
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 8px;
+                    IconButton {
+                        name: Studio.favourite ? "Remove from favourites" : "Add to favourites";
+                        icon: Studio.favourite ? "\u{eb52}" : "\u{eb51}";
+                        tint: Studio.favourite ? Theme.accent : Theme.text;
+                        clicked => { Studio.toggle-favourite(); }
+                    }
+                    IconButton { name: "Previous picture"; icon: "\u{e76b}"; clicked => { Studio.step(-1); } }
+                    IconButton { name: "Next picture"; icon: "\u{e76c}"; clicked => { Studio.step(1); } }
+                    Button { text: "Back"; clicked => { Studio.done(); } }
+                    Button { text: Studio.shown ? "Is the wallpaper" : "Set as wallpaper"; primary: true; enabled: !Studio.shown && Studio.trouble == ""; clicked => { Studio.show-on(-1); } }
+                }
+            }
+        }
+        if Studio.screens.length > 1: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Choices { options: Studio.screens; current: Studio.screen; chosen(i) => { Studio.screen = i; Studio.step(0); } }
+            Button { text: "Set on this screen only"; clicked => { Studio.show-on(Studio.screen); } }
+        }
+        previews := Rectangle {
+            vertical-stretch: 1;
+            min-height: 180px;
+            private property <length> left: self.width * 0.27;
+            private property <length> right: self.width - self.left - 20px;
+            private property <length> most: self.height - 22px;
+            private property <length> wide: min(self.right, self.most * Studio.screen-aspect);
+            private property <length> narrow: min(self.left, self.most * Studio.before-aspect);
+            Text { x: 0; y: 0; text: "Original"; color: Theme.muted; font-size: 11.5px; }
+            Text { x: previews.left + 20px; y: 0; text: "On your screen"; color: Theme.muted; font-size: 11.5px; }
+            if Studio.trouble == "": Image {
+                x: 0;
+                y: 20px;
+                width: previews.narrow;
+                height: previews.narrow / Studio.before-aspect;
+                source: Studio.before;
+                image-fit: fill;
+            }
+            screen := Rectangle {
+                x: previews.left + 20px;
+                y: 20px;
+                width: previews.wide;
+                height: previews.wide / Studio.screen-aspect;
+                background: #00000060;
+                clip: true;
+                if Studio.has-after: Image { width: 100%; height: 100%; source: Studio.after; image-fit: fill; }
+                if Studio.trouble != "": Text { width: parent.width - 40px; text: Studio.trouble; color: Theme.warning; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+                // By hand, the picture is dragged about and the wheel zooms.
+                if Studio.method == Studio.methods.length - 1: TouchArea {
+                    private property <float> from-across;
+                    private property <float> from-down;
+                    // Zoomed in, the picture overhangs and follows the pointer; otherwise it moves within the gap.
+                    private property <float> part: Studio.before-aspect / Studio.screen-aspect;
+                    private property <float> gap-x: 1 - Studio.zoom * min(1, self.part);
+                    private property <float> gap-y: 1 - Studio.zoom * min(1, 1 / self.part);
+                    mouse-cursor: move;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down {
+                            self.from-across = Studio.across;
+                            self.from-down = Studio.down;
+                        }
+                    }
+                    moved => {
+                        Studio.adjust(
+                            Studio.zoom,
+                            abs(self.gap-x) < 0.01 ? Studio.across : clamp(self.from-across + (self.mouse-x - self.pressed-x) / self.width / self.gap-x, 0, 1),
+                            abs(self.gap-y) < 0.01 ? Studio.down : clamp(self.from-down + (self.mouse-y - self.pressed-y) / self.height / self.gap-y, 0, 1));
+                    }
+                    scroll-event(e) => {
+                        Studio.adjust(clamp(Studio.zoom * (e.delta-y > 0 ? 1.06 : 0.943), 0.4, 4), Studio.across, Studio.down);
+                        accept
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            Heading { text: "Fit"; }
+            Choices { options: Studio.methods; current: Studio.method; chosen(i) => { Studio.set-method(i); } }
+            Note { text: Studio.method-about; }
+        }
+        if Studio.method == Studio.methods.length - 1: HorizontalLayout {
+            spacing: 24px;
+            alignment: start;
+            VerticalLayout {
+                Amount { title: "Zoom"; value: Studio.zoom; least: 0.4; most: 4; said: round(Studio.zoom * 100) + "%"; picked(v) => { Studio.adjust(v, Studio.across, Studio.down); } }
+                Amount { title: "Left to right"; value: Studio.across; said: round(Studio.across * 100) + "%"; picked(v) => { Studio.adjust(Studio.zoom, v, Studio.down); } }
+                Amount { title: "Top to bottom"; value: Studio.down; said: round(Studio.down * 100) + "%"; picked(v) => { Studio.adjust(Studio.zoom, Studio.across, v); } }
+            }
+            VerticalLayout {
+                alignment: start;
+                spacing: 6px;
+                Text { text: "Around the picture"; color: Theme.muted; font-size: 12px; }
+                Choices { options: Studio.backdrops; current: Studio.backdrop; chosen(i) => { Studio.set-backdrop(i); } }
+                Button { text: "Centre and show it all"; clicked => { Studio.adjust(1, 0.5, 0.5); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: Studio.place; color: Theme.muted; font-size: 11.5px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+            Button { text: "Show in Explorer"; clicked => { Studio.reveal(); } }
+            Button { text: "Take out"; clicked => { Studio.drop(); } }
+        }
+    }
+}
+
+component Setting inherits Rectangle {
+    in property <string> title;
+    in property <string> about;
+    min-height: words.preferred-height;
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 20px;
+        padding-right: 2px;
+        words := VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 120px; // the rest of the row, whatever the text
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.title; color: Theme.text; font-size: 13px; }
+            if root.about != "": Note { text: root.about; }
+        }
+        VerticalLayout { alignment: center; horizontal-stretch: 0; @children }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: #ffffff10; }
+}
+
+component SettingsView inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        Text { text: "Wallpaper settings"; color: Theme.text; font-size: 20px; font-weight: 600; horizontal-stretch: 1; }
+        Button { text: "Back"; clicked => { Studio.done(); } }
+    }
+    Scrolled {
+        vertical-stretch: 1;
+        content: list.preferred-height;
+        list := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width - 14px; // the Scrolled, less its bar
+            alignment: start;
+            Setting {
+                title: "Change the wallpaper";
+                Select { options: Studio.intervals; current: Studio.interval; chosen(i) => { Studio.set-interval(i); } }
+            }
+            Setting {
+                title: "Fit pictures";
+                about: "For every picture without a fit of its own.";
+                Select { options: Studio.general-methods; current: Studio.general-method; chosen(i) => { Studio.set-general-method(i); } }
+            }
+            if Studio.general-method == 0: Setting {
+                title: "Automatic may crop";
+                about: "A picture that would lose more than this is shown whole instead.";
+                Choices { options: ["A little (10%)", "Some (30%)", "A lot (50%)"]; current: Studio.auto-crop; chosen(i) => { Studio.set-auto-crop(i); } }
+            }
+            if Studio.general-method == 0: Setting {
+                title: "Around whole pictures";
+                about: "What Automatic puts in the space that is left.";
+                Choices { options: Studio.backdrops; current: Studio.auto-backdrop; chosen(i) => { Studio.set-auto-backdrop(i); } }
+            }
+            Setting {
+                title: "Wait for games and fullscreen apps";
+                about: "The wallpaper changes once they are closed.";
+                Switch { on: Studio.considerate; toggled(v) => { Studio.set-considerate(v); } }
+            }
+            if Studio.screens.length > 1: Setting {
+                title: "A different picture on each screen";
+                about: "Each is always fitted to its own screen.";
+                Switch { on: Studio.each-screen; toggled(v) => { Studio.set-each-screen(v); } }
+            }
+            Setting {
+                title: "Follow the seasons";
+                about: "A collection with a season plays by itself in those months.";
+                Switch { on: Studio.seasons; toggled(v) => { Studio.set-seasons(v); } }
+            }
+            Setting {
+                title: "Colours from the wallpaper";
+                about: "TinkerCanvas takes its accent colour from each wallpaper. The same switch as under Settings > Appearance.";
+                Switch { on: Studio.adaptive; toggled(v) => { Studio.set-adaptive(v); } }
+            }
+            Setting {
+                title: "Use as the screen saver";
+                about: Studio.saver-about;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Button { text: "Show it now"; clicked => { Studio.show-saver(); } }
+                    VerticalLayout { alignment: center; Switch { on: Studio.saver; toggled(v) => { Studio.set-saver(v); } } }
+                }
+            }
+            if Studio.saver: Setting {
+                title: "Start the screen saver";
+                about: "When nobody touches the PC. Windows holds it back during films and most calls and games.";
+                Select { options: Studio.saver-waits; current: Studio.saver-wait; chosen(i) => { Studio.set-saver-wait(i); } }
+            }
+            Setting {
+                title: "Screen saver's pictures";
+                about: "Shuffled, and fitted to the screen as wallpapers are.";
+                Select { options: Studio.saver-choices; current: Studio.saver-choice; chosen(i) => { Studio.set-saver-choice(i); } }
+            }
+            Setting {
+                title: "Change the screen saver's picture";
+                Select { options: Studio.saver-intervals; current: Studio.saver-interval; chosen(i) => { Studio.set-saver-interval(i); } }
+            }
+            Setting {
+                title: "Turn off the screen";
+                about: "Plugged in, the PC goes on working. Press a key or move the mouse to light it again; Windows may ask for your sign-in.";
+                Button { text: "Turn it off"; clicked => { Studio.screen-off(); } }
+            }
+            Setting {
+                title: "Space for prepared pictures";
+                about: Studio.cache-size;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Choices { options: ["200 MB", "500 MB", "1 GB", "2 GB"]; current: Studio.cache-limit; chosen(i) => { Studio.set-cache-limit(i); } }
+                    Button { text: "Clear"; clicked => { Studio.clear-cache(); } }
+                }
+            }
+            if Studio.can-give-back: Setting {
+                title: "Go back to Windows' wallpaper";
+                about: "Stops the slideshow and puts back what Windows showed before. Your collections stay.";
+                Button { text: "Put it back"; clicked => { Studio.give-back(); } }
+            }
+        }
+    }
+}
+
+export component StudioWindow inherits Window {
+    background: Look.backdrop;
+    default-font-family: Theme.font;
+    preferred-width: 1120px;
+    preferred-height: 760px;
+
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                width: 228px;
+                background: Look.side;
+                VerticalLayout {
+                    padding: 14px;
+                    padding-top: 20px;
+                    spacing: 8px;
+                    Text { text: "Wallpaper Studio"; color: Theme.text; font-size: 16px; font-weight: 600; }
+                    Scrolled {
+                        vertical-stretch: 1;
+                        content: Studio.collections.length * 50px;
+                        for row[i] in Studio.collections: CollectionItem {
+                            x: 0;
+                            y: i * 50px;
+                            width: parent.width - 14px;
+                            item: row;
+                            selected: i == Studio.selected && Studio.view != 2;
+                            clicked => { Studio.select(i); }
+                        }
+                    }
+                    Button { text: "New collection…"; clicked => { Studio.new-collection(); } }
+                    Button { text: "Settings"; clicked => { Studio.open-settings(); } }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding: 20px;
+                padding-bottom: 8px;
+                spacing: 4px;
+                Rectangle {
+                    vertical-stretch: 1;
+                    if Studio.view == 0: CollectionView { width: parent.width; height: parent.height; }
+                    if Studio.view == 1: PictureView { width: parent.width; height: parent.height; }
+                    if Studio.view == 2: SettingsView { width: parent.width; height: parent.height; }
+                }
+                Text {
+                    height: 18px;
+                    text: Studio.status;
+                    color: Studio.warn ? Theme.warning : Theme.muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        // What is shown now, whatever else is open above.
+        Rectangle {
+            height: 68px;
+            background: Look.side;
+            Rectangle { y: 0; height: 1px; background: Look.line; }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Press {
+                        width: 85px;
+                        height: 48px;
+                        name: "Show the current wallpaper's picture";
+                        enabled: Studio.now-has-picture;
+                        clicked => { Studio.open-now(); }
+                        if Studio.now-has-picture: Image { width: 85px; height: 48px; source: Studio.now-picture; image-fit: fill; }
+                        if !Studio.now-has-picture: Icon { text: "\u{e8b9}"; font-size: 18px; }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text { text: Studio.now-title != "" ? Studio.now-title : "No wallpaper from here yet"; color: Theme.text; font-size: 13px; font-weight: 600; overflow: elide; }
+                    Text { text: Studio.now-about; color: Theme.muted; font-size: 11.5px; overflow: elide; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 4px;
+                        IconButton { name: Studio.shuffle ? "Shuffle is on" : "Shuffle is off"; icon: "\u{e8b1}"; tint: Studio.shuffle ? Theme.accent : Theme.muted; clicked => { Studio.toggle-shuffle(); } }
+                        IconButton { name: "Previous wallpaper"; icon: "\u{e892}"; enabled: Studio.can-go-back; clicked => { Studio.previous(); } }
+                        play := IconButton {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: play.hover ? Theme.accent.with-alpha(0.4) : Theme.accent.with-alpha(0.22);
+                            name: Studio.playing ? "Pause the slideshow" : "Play the slideshow";
+                            icon: Studio.playing ? "\u{e769}" : "\u{e768}";
+                            clicked => { Studio.toggle-play(); }
+                        }
+                        IconButton { name: "Next wallpaper"; icon: "\u{e893}"; clicked => { Studio.next(); } }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Select { width: 170px; upwards: true; options: Studio.intervals; current: Studio.interval; chosen(i) => { Studio.set-interval(i); } }
+                }
+            }
+        }
+    }
+}

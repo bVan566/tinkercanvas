@@ -1,6 +1,7 @@
 //! The application's single notification-area icon and its menu.
 
 use crate::app::App;
+use crate::config::Mode;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
 use windows::Win32::UI::Shell::{
@@ -19,6 +20,14 @@ pub const EXIT: u16 = 6;
 pub const OPEN: u16 = 7;
 pub const ABOUT: u16 = 8;
 pub const TOGGLE_STARTUP: u16 = 9;
+/// Starts layout editing (unlike [TOGGLE_EDIT], never ends it).
+pub const START_EDIT: u16 = 10;
+/// Switches between Canvas Mode and Stealth Mode.
+pub const TOGGLE_MODE: u16 = 11;
+/// Opening window n of the module's further windows is `WINDOW_FIRST + n`.
+pub const WINDOW_FIRST: u16 = 50;
+/// Showing or hiding widget n of the application's list is `WIDGET_FIRST + n`.
+pub const WIDGET_FIRST: u16 = 100;
 
 pub struct Tray {
     owner: HWND,
@@ -60,24 +69,46 @@ impl Tray {
     }
 
     /// The choice arrives at the owner as `WM_COMMAND`.
-    pub fn show_menu(&self, editing: bool, paused: bool, startup: bool) -> Result<()> {
+    /// `enabled` says, for each of the application's widgets, whether it is on.
+    pub fn show_menu(&self, mode: Mode, editing: bool, paused: bool, startup: bool, enabled: &[bool]) -> Result<()> {
         unsafe {
             let menu = CreatePopupMenu()?;
             let item = |id: u16, text: &str| AppendMenuW(menu, MF_STRING, id as usize, &HSTRING::from(text));
             let rule = || AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             if self.app.module.is_some() {
-                item(OPEN, &format!("Open {}", self.app.name))?;
+                let label = self.app.module.and_then(|m| m.menu_label());
+                item(OPEN, &label.map_or_else(|| format!("Open {}", self.app.name), str::to_owned))?;
+                for (i, label) in self.app.module.map_or(&[][..], |m| m.windows()).iter().enumerate() {
+                    item(WINDOW_FIRST + i as u16, label)?;
+                }
                 rule()?;
             }
-            if self.app.widgets.len() == 1 {
+            if !self.app.stealth.is_empty() {
+                let check = if mode == Mode::Stealth { MF_CHECKED } else { MF_UNCHECKED };
+                AppendMenuW(menu, MF_STRING | check, TOGGLE_MODE as usize, &HSTRING::from("Stealth Mode"))?;
+            }
+            if mode == Mode::Stealth {
+                item(SHOW_ALL, "Show")?;
+                item(HIDE_ALL, "Hide")?;
+            } else if self.app.widgets.len() == 1 {
                 item(SHOW_ALL, "Show widget")?;
                 item(HIDE_ALL, "Hide widget")?;
             } else {
                 item(SHOW_ALL, "Show all widgets")?;
                 item(HIDE_ALL, "Hide all widgets")?;
+                let list = self.app.widgets.iter().zip(enabled).enumerate();
+                let entries = list
+                    .map(|(i, (spec, on))| {
+                        crate::widgets::MenuItem::check(WIDGET_FIRST as u32 + i as u32, spec.name, *on)
+                    })
+                    .collect::<Vec<_>>();
+                let sub = super::menu::build(&entries)?;
+                AppendMenuW(menu, MF_STRING | MF_POPUP, sub.0 as usize, &HSTRING::from("Widgets"))?;
             }
             rule()?;
-            item(TOGGLE_EDIT, if editing { "Finish editing layout" } else { "Edit layout" })?;
+            if mode == Mode::Canvas {
+                item(TOGGLE_EDIT, if editing { "Finish editing layout" } else { "Edit layout" })?;
+            }
             item(RELOAD, "Reload configuration")?;
             item(TOGGLE_PAUSE, if paused { "Resume" } else { "Pause" })?;
             rule()?;

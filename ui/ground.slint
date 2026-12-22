@@ -1,0 +1,23 @@
+import { Theme } from "@engine/theme.slint";
+
+// What every panel lies on.
+export component Ground inherits Window {
+    background: transparent;
+    no-frame: true;
+    default-font-family: Theme.font;
+    default-font-size: 12px;
+    private property <float> shown;
+    animate shown { duration: Theme.animate ? 140ms : 0ms; easing: ease-out; }
+    init => { root.shown = 1; }
+    Rectangle {
+        border-radius: Theme.radius;
+        // Small text over whatever window is behind needs a firmer ground than a widget.
+        background: Theme.surface.with-alpha(max(Theme.surface-opacity, 0.82));
+        border-width: 1px;
+        border-color: Theme.border;
+    }
+    Rectangle {
+        opacity: root.shown;
+        @children
+    }
+}

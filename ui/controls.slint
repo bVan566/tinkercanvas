@@ -1,0 +1,133 @@
+// Things to press and drag, shared by Stealth Mode's status bar and panels.
+
+import { Theme } from "@engine/theme.slint";
+import { Value } from "@engine/parts.slint";
+
+// Symbols of Segoe Fluent Icons, which comes with Windows 11.
+export component Icon inherits Text {
+    font-family: "Segoe Fluent Icons";
+    font-size: 14px;
+    color: Theme.text;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+// Something to press, with the pointer or the keyboard.
+export component Press inherits Rectangle {
+    in property <string> name;
+    in property <bool> enabled: true;
+    out property <bool> hover: area.has-hover && root.enabled;
+    callback clicked;
+    border-radius: 6px;
+    background: root.hover ? #ffffff1f : transparent;
+    border-width: 1px;
+    border-color: keys.has-focus ? Theme.accent : transparent;
+    opacity: root.enabled ? 1 : 0.35;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        width: 0px;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    @children
+}
+
+export component IconButton inherits Press {
+    in property <string> icon;
+    in property <length> size: 14px;
+    in property <color> tint: Theme.text;
+    width: 32px;
+    height: 32px;
+    Icon { text: root.icon; font-size: root.size; color: root.tint; }
+}
+
+export component TextButton inherits Press {
+    in property <string> icon;
+    height: 30px;
+    min-width: words.preferred-width;
+    background: root.hover ? #ffffff1f : #ffffff0d;
+    words := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 8px;
+        if root.icon != "": Icon { text: root.icon; font-size: 13px; color: Theme.accent; }
+        Value { text: root.name; }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in property <string> name: "Volume";
+    in property <float> value;
+    in property <bool> dim;
+    in property <bool> enabled: true;
+    out property <bool> held: area.pressed;
+    callback picked(value: float);
+    height: 24px;
+    horizontal-stretch: 1;
+    accessible-role: slider;
+    accessible-label: root.name;
+    accessible-value: round(root.value * 100);
+    private property <length> reach: max(1px, root.width - 14px);
+    function at(x: length) -> float { clamp((x - 7px) / root.reach, 0, 1) }
+    Rectangle {
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.track;
+    }
+    Rectangle {
+        x: 0;
+        width: 7px + root.reach * root.value;
+        height: 4px;
+        border-radius: 2px;
+        background: root.dim ? Theme.muted : Theme.accent;
+    }
+    Rectangle {
+        x: root.reach * root.value;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.dim ? Theme.muted : Theme.accent;
+        border-width: keys.has-focus ? 2px : 0px;
+        border-color: Theme.text;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.picked(root.at(self.mouse-x)); }
+        }
+        moved => { root.picked(root.at(self.mouse-x)); }
+        scroll-event(e) => {
+            root.picked(clamp(root.value + (e.delta-y > 0 ? 0.02 : -0.02), 0, 1));
+            accept
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        width: 0px;
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                root.picked(max(0, root.value - 0.02));
+                return accept;
+            }
+            if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                root.picked(min(1, root.value + 0.02));
+                return accept;
+            }
+            reject
+        }
+    }
+}

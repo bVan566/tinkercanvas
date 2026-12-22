@@ -1,0 +1,79 @@
+import { Theme } from "@engine/theme.slint";
+import { Label, Value, WidgetFrame } from "@engine/parts.slint";
+
+// The time, centred, with the date beneath it:
+//   strip    - one slim row: the time, then the short date when there is room
+//   card     - the time large, the day and date beneath
+//   expanded - the full date with the year, and the time zone
+// Hours follow the Windows region unless 12- or 24-hour is chosen.
+export component ClockWidget inherits WidgetFrame {
+    name: "Clock";
+    in property <bool> ready;
+    in property <string> time;
+    // "AM" or "PM", empty on a 24-hour clock.
+    in property <string> suffix;
+    // Such as "Wednesday, December 16".
+    in property <string> day;
+    // Such as "Wednesday, December 16, 2026".
+    in property <string> long-date;
+    in property <string> zone;
+
+    private property <string> shown: root.ready ? root.time : "–";
+    private property <bool> expanded: root.height >= 168px && root.width >= 200px;
+    private property <bool> strip: !root.expanded && root.height < 88px;
+
+    if root.strip: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+        Value {
+            text: root.shown;
+            font-size: clamp(root.height * 0.42, 15px, 26px);
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Label {
+            text: root.suffix;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        Label {
+            text: root.width >= 240px ? root.day : "";
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if !root.strip: VerticalLayout {
+        padding: Theme.padding;
+        spacing: 2px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            Value {
+                text: root.shown;
+                font-size: clamp(min(root.height * (root.expanded ? 0.3 : 0.4), root.width * 0.24), 24px, 72px);
+                font-weight: 600;
+            }
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 6px;
+                Label { text: root.suffix; font-size: 13px; }
+            }
+        }
+        Label {
+            text: root.expanded ? root.long-date : root.day;
+            color: Theme.text;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        if root.expanded && root.zone != "": Label {
+            text: root.zone;
+            font-size: 11px;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}

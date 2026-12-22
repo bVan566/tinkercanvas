@@ -11,6 +11,8 @@ use toml_edit::{DocumentMut, Item, Table, value};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Appearance {
     pub accent: (u8, u8, u8),
+    /// Take colours from the wallpaper while it has any; `accent` is kept.
+    pub adaptive_color: bool,
     pub surface_opacity: f32,
     pub corner_radius: f32,
     pub interface_scale: f32,
@@ -22,6 +24,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             accent: (0x6c, 0xb6, 0xff),
+            adaptive_color: false,
             surface_opacity: 0.45,
             corner_radius: 12.0,
             interface_scale: 1.0,
@@ -57,8 +60,32 @@ pub struct WidgetSettings {
     pub placement: Option<Placement>,
 }
 
+/// What is on the desktop. Each keeps its own layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Widgets placed freely, beneath every window.
+    #[default]
+    Canvas,
+    /// Slim strips at the edges of the screen.
+    Stealth,
+}
+
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Canvas => "canvas",
+            Mode::Stealth => "stealth",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        [Mode::Canvas, Mode::Stealth].into_iter().find(|m| m.name().eq_ignore_ascii_case(s.trim()))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Config {
+    pub mode: Mode,
     pub appearance: Appearance,
     pub monitoring: Monitoring,
 }
@@ -111,10 +138,12 @@ impl ConfigStore {
         warnings
     }
 
-    pub fn widget(&self, id: &str, warnings: &mut Vec<String>) -> WidgetSettings {
-        let table = self.doc.get("widgets").and_then(|w| w.get(id)).and_then(Item::as_table_like);
-        let mut r = Reader { table, section: format!("widgets.{id}"), warnings };
-        let enabled = r.bool("enabled", true);
+    /// `enabled_by_default` applies when the file does not say.
+    pub fn widget(&self, id: &str, enabled_by_default: bool, warnings: &mut Vec<String>) -> WidgetSettings {
+        let (group, name) = section_of(id);
+        let table = self.doc.get(group).and_then(|w| w.get(name)).and_then(Item::as_table_like);
+        let mut r = Reader { table, section: format!("{group}.{name}"), warnings };
+        let enabled = r.bool("enabled", enabled_by_default);
         let has_position = table.is_some_and(|t| t.contains_key("x") && t.contains_key("y"));
         let placement = has_position.then(|| Placement {
             monitor: r.string("monitor", ""),
@@ -129,8 +158,42 @@ impl ConfigStore {
         WidgetSettings { enabled, placement }
     }
 
-    pub fn set_placement(&mut self, id: &str, p: &Placement) {
-        let widgets = self.doc.entry("widgets").or_insert_with(|| {
+    /// The widget's own settings, for [`crate::widgets::Widget::configure`].
+    pub fn widget_options(&self, id: &str) -> crate::widgets::Options {
+        let (group, name) = section_of(id);
+        let table = |item: Option<&Item>| match item {
+            Some(Item::Table(t)) => t.clone(),
+            Some(Item::Value(toml_edit::Value::InlineTable(t))) => t.clone().into_table(),
+            _ => Table::new(),
+        };
+        crate::widgets::Options {
+            table: table(self.doc.get(group).and_then(|w| w.get(name))),
+            widgets: table(self.doc.get("widgets")),
+        }
+    }
+
+    pub fn set_enabled(&mut self, id: &str, enabled: bool) {
+        set_value(self.widget_table(id), "enabled", enabled.into());
+    }
+
+    pub fn set_widget_setting(&mut self, id: &str, key: &str, setting: &crate::widgets::Setting) {
+        apply(self.widget_table(id), key, setting);
+    }
+
+    /// Changes a key of a top-level section such as `[appearance]`, creating
+    /// the section if needed. Read it back with [`ConfigStore::reload`].
+    pub fn set(&mut self, section: &str, key: &str, setting: &crate::widgets::Setting) {
+        let table = self.doc.entry(section).or_insert_with(|| Item::Table(Table::new()));
+        if !table.is_table_like() {
+            *table = Item::Table(Table::new());
+        }
+        apply(table.as_table_like_mut().unwrap(), key, setting);
+    }
+
+    /// `[widgets.<id>]`, created if missing.
+    fn widget_table(&mut self, id: &str) -> &mut dyn toml_edit::TableLike {
+        let (group, id) = section_of(id);
+        let widgets = self.doc.entry(group).or_insert_with(|| {
             let mut t = Table::new();
             t.set_implicit(true);
             Item::Table(t)
@@ -144,7 +207,11 @@ impl ConfigStore {
             t["enabled"] = value(true);
             widgets.insert(id, Item::Table(t));
         }
-        let t = widgets.get_mut(id).and_then(Item::as_table_like_mut).unwrap();
+        widgets.get_mut(id).and_then(Item::as_table_like_mut).unwrap()
+    }
+
+    pub fn set_placement(&mut self, id: &str, p: &Placement) {
+        let t = self.widget_table(id);
         set_value(t, "monitor", p.monitor.as_str().into());
         for (key, v) in [("x", p.rect.x), ("y", p.rect.y), ("width", p.rect.w), ("height", p.rect.h)] {
             set_value(t, key, tidy(v));
@@ -178,6 +245,23 @@ impl ConfigStore {
         let tmp = self.path.with_extension("toml.tmp");
         fs::write(&tmp, self.doc.to_string())?;
         fs::rename(&tmp, &self.path)
+    }
+}
+
+/// The section of an id: `stealth.bar` has its own, a plain id is a widget's.
+fn section_of(id: &str) -> (&str, &str) {
+    id.split_once('.').unwrap_or(("widgets", id))
+}
+
+fn apply(t: &mut dyn toml_edit::TableLike, key: &str, setting: &crate::widgets::Setting) {
+    use crate::widgets::Setting;
+    match setting {
+        Setting::Text(s) => set_value(t, key, s.as_str().into()),
+        Setting::Number(n) if n.fract() == 0.0 && n.abs() < 1e15 => set_value(t, key, (*n as i64).into()),
+        Setting::Number(n) => set_value(t, key, ((n * 1e4).round() / 1e4).into()),
+        Setting::Flag(b) => set_value(t, key, (*b).into()),
+        Setting::List(l) => set_value(t, key, l.iter().map(String::as_str).collect::<toml_edit::Array>().into()),
+        Setting::Remove => drop(t.remove(key)),
     }
 }
 
@@ -228,10 +312,16 @@ impl Reader<'_> {
 
 fn read_config(doc: &DocumentMut, warnings: &mut Vec<String>) -> Config {
     let d = Config::default();
-    let mut r =
-        Reader { table: doc.get("appearance").and_then(Item::as_table_like), section: "appearance".into(), warnings };
+    let mut r = Reader { table: doc.get("desktop").and_then(Item::as_table_like), section: "desktop".into(), warnings };
+    let mode = r.get("mode", d.mode, "\"canvas\" or \"stealth\"", |i| Mode::parse(i.as_str()?));
+    let mut r = Reader {
+        table: doc.get("appearance").and_then(Item::as_table_like),
+        section: "appearance".into(),
+        warnings: r.warnings,
+    };
     let appearance = Appearance {
         accent: r.get("accent", d.appearance.accent, "a colour like \"#6cb6ff\"", |i| parse_colour(i.as_str()?)),
+        adaptive_color: r.bool("adaptive_color", d.appearance.adaptive_color),
         surface_opacity: r.number("surface_opacity", d.appearance.surface_opacity, 0.0, 1.0),
         corner_radius: r.number("corner_radius", d.appearance.corner_radius, 0.0, 48.0),
         interface_scale: r.number("interface_scale", d.appearance.interface_scale, 0.5, 3.0),
@@ -247,7 +337,7 @@ fn read_config(doc: &DocumentMut, warnings: &mut Vec<String>) -> Config {
         interval_ms: r.number("interval_ms", d.monitoring.interval_ms as f32, 250.0, 60_000.0) as u32,
         storage_interval_s: r.number("storage_interval_s", d.monitoring.storage_interval_s as f32, 5.0, 3600.0) as u32,
     };
-    Config { appearance, monitoring }
+    Config { mode, appearance, monitoring }
 }
 
 /// Problems with an application's bundled template: it must parse, and
@@ -313,9 +403,61 @@ mod tests {
         assert!(w.is_empty());
         assert_eq!(s.text("module", "folder").as_deref(), Some("C:\\A \"b\""));
         for id in ["cpu", "new"] {
-            assert_eq!(s.widget(id, &mut vec![]).placement.as_ref(), Some(&p));
+            assert_eq!(s.widget(id, false, &mut vec![]).placement.as_ref(), Some(&p));
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn widget_settings_and_switches_round_trip() {
+        use crate::widgets::Setting;
+        let (mut s, _, dir) = store("options", "[widgets.cpu]\nenabled = true\n");
+        // Absent widgets follow their own default; present ones the file.
+        assert!(!s.widget("weather", false, &mut vec![]).enabled);
+        assert!(s.widget("weather", true, &mut vec![]).enabled);
+        assert!(s.widget("cpu", false, &mut vec![]).enabled);
+        s.set_enabled("weather", true);
+        s.set_widget_setting("weather", "location", &Setting::Text("Oslo, Norway".into()));
+        s.set_widget_setting("weather", "latitude", &Setting::Number(59.91273));
+        s.set_widget_setting("weather", "refresh_minutes", &Setting::Number(30.0));
+        s.set_widget_setting("weather", "gone", &Setting::Flag(true));
+        s.set_widget_setting("weather", "gone", &Setting::Remove);
+        s.set_enabled("cpu", false);
+        s.save().unwrap();
+        let (s, w) = ConfigStore::open(dir.join("config.toml"));
+        assert!(w.is_empty());
+        assert!(s.widget("weather", false, &mut vec![]).enabled);
+        assert!(!s.widget("cpu", true, &mut vec![]).enabled);
+        let o = s.widget_options("weather");
+        assert_eq!(o.text("location"), Some("Oslo, Norway"));
+        assert_eq!(o.number("latitude"), Some(59.9127));
+        assert_eq!(o.number("refresh_minutes"), Some(30.0));
+        assert_eq!(o.flag("gone"), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stealth_mode_has_a_layout_of_its_own() {
+        use crate::widgets::Setting;
+        let mut warnings = Vec::new();
+        let text = "[desktop]\nmode = \"Stealth\"\n[widgets.network]\nunits = \"bytes\"\n";
+        let mut s = ConfigStore {
+            path: PathBuf::new(),
+            doc: text.parse().unwrap(),
+            preserve_broken: false,
+            current: Config::default(),
+        };
+        assert_eq!(read_config(&s.doc, &mut warnings).mode, Mode::Stealth);
+        let list = vec!["cpu".to_owned(), "clock".to_owned()];
+        s.set_widget_setting("stealth.bar", "modules", &Setting::List(list.clone()));
+        let o = s.widget_options("stealth.bar");
+        assert_eq!(o.list("modules"), Some(list));
+        assert_eq!(o.of_widget("network").text("units"), Some("bytes"));
+        assert!(s.doc.to_string().contains("[stealth.bar]"), "{}", s.doc);
+        assert!(s.doc["widgets"].get("bar").is_none());
+        let odd = "[desktop]\nmode = \"x\"\n".parse().unwrap();
+        assert_eq!(read_config(&odd, &mut warnings).mode, Mode::Canvas);
+        assert_eq!(warnings.len(), 1);
     }
 
     #[test]

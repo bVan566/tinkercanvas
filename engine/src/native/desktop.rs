@@ -101,12 +101,21 @@ pub fn class_name(hwnd: HWND) -> String {
 /// `monitor` completely and is not merely maximized.
 pub fn fullscreen_on(survey: &[TopLevel], monitor: PhysicalRect) -> bool {
     let fg = unsafe { GetForegroundWindow() };
-    survey.iter().any(|w| {
-        w.hwnd == fg && w.kind == Kind::App && w.rect.contains_rect(&monitor) && {
-            let style = WINDOW_STYLE(unsafe { GetWindowLongPtrW(fg, GWL_STYLE) } as u32);
-            !(style.contains(WS_MAXIMIZE) && style.contains(WS_CAPTION))
-        }
-    })
+    survey.iter().any(|w| w.hwnd == fg && fills(w, monitor))
+}
+
+/// The same for a window in front of all others on `monitor`, in use or not:
+/// a video on one monitor while working on another.
+pub fn fullscreen_in_front(survey: &[TopLevel], monitor: PhysicalRect) -> bool {
+    let front = survey.iter().find(|w| w.kind == Kind::App && w.rect.overlaps(&monitor));
+    front.is_some_and(|w| fills(w, monitor))
+}
+
+fn fills(w: &TopLevel, monitor: PhysicalRect) -> bool {
+    w.kind == Kind::App && w.rect.contains_rect(&monitor) && {
+        let style = WINDOW_STYLE(unsafe { GetWindowLongPtrW(w.hwnd, GWL_STYLE) } as u32);
+        !(style.contains(WS_MAXIMIZE) && style.contains(WS_CAPTION))
+    }
 }
 
 /// True while the shell has raised the desktop above every application.

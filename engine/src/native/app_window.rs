@@ -2,9 +2,11 @@
 //! button, takes focus and receives text, unlike a widget. Used for views that
 //! are opened, worked in and closed.
 
+use super::glass::{Backdrop, Glass};
 use super::instance;
 use super::renderer::{Surface, physical};
 use super::tray::app_icon;
+use super::window::create_content;
 use slint::platform::software_renderer::MinimalSoftwareWindow;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{LogicalPosition, SharedString};
@@ -28,6 +30,8 @@ pub struct AppWindow {
     hwnd: HWND,
     adapter: Rc<MinimalSoftwareWindow>,
     surface: RefCell<Surface>,
+    /// With glass: the blur, and the layered child that shows the surface over it.
+    glass: RefCell<Option<(Backdrop, HWND)>>,
     /// Multiplies the monitor's DPI scale, as it does for widgets.
     interface_scale: Cell<f32>,
     scale: Cell<f32>,
@@ -93,6 +97,7 @@ impl AppWindow {
                 hwnd,
                 adapter,
                 surface: RefCell::new(Surface::new(1, 1)?),
+                glass: RefCell::default(),
                 interface_scale: Cell::new(o.interface_scale),
                 scale: Cell::new(0.0),
                 min_size: o.min_size,
@@ -148,12 +153,49 @@ impl AppWindow {
         self.adapter.set_size(physical(width, height));
         self.adapter.request_redraw();
         self.draw();
+        if let Some((backdrop, content)) = &*self.glass.borrow() {
+            let flags = SWP_NOACTIVATE | SWP_NOZORDER;
+            let _ = unsafe { SetWindowPos(*content, None, 0, 0, width, height, flags) };
+            let _ = backdrop.resize(width, height, 0.0);
+        }
+    }
+
+    /// Blurs what is behind the window, as widgets do, wherever its view is
+    /// translucent. Without glass the view must be opaque.
+    pub fn set_glass(&self, glass: Option<&Glass>) -> Result<()> {
+        if glass.is_some() == self.glass.borrow().is_some() {
+            return Ok(());
+        }
+        match glass {
+            Some(g) => {
+                let backdrop = g.attach(self.hwnd)?;
+                self.glass.replace(Some((backdrop, create_content(self.hwnd)?)));
+            }
+            None => self.drop_glass(),
+        }
+        self.surface.replace(Surface::new(1, 1)?); // forces a full redraw
+        let mut r = RECT::default();
+        unsafe { GetClientRect(self.hwnd, &mut r)? };
+        self.fit(r.right, r.bottom);
+        Ok(())
+    }
+
+    fn drop_glass(&self) {
+        if let Some((backdrop, content)) = self.glass.take() {
+            drop(backdrop);
+            let _ = unsafe { DestroyWindow(content) };
+        }
     }
 
     /// Draws pending changes. Returns whether an animation wants another frame.
     pub fn draw(&self) -> bool {
         if unsafe { IsIconic(self.hwnd) }.as_bool() {
             return false;
+        }
+        let content = self.glass.borrow().as_ref().map(|(_, content)| *content);
+        if let Some(content) = content {
+            self.surface.borrow_mut().draw(&self.adapter, content);
+            return self.adapter.has_active_animations();
         }
         let dirty = self.surface.borrow_mut().render(&self.adapter);
         if let Some(r) = dirty {
@@ -221,7 +263,9 @@ impl AppWindow {
             WM_PAINT => unsafe {
                 let mut p = PAINTSTRUCT::default();
                 let dc = BeginPaint(self.hwnd, &mut p);
-                self.surface.borrow().copy_to(dc, &p.rcPaint);
+                if self.glass.borrow().is_none() {
+                    self.surface.borrow().copy_to(dc, &p.rcPaint);
+                }
                 let _ = EndPaint(self.hwnd, &p);
             },
             WM_CLOSE => (self.on_close)(),
@@ -288,8 +332,10 @@ impl AppWindow {
 
 impl Drop for AppWindow {
     fn drop(&mut self) {
+        super::renderer::retire(&self.adapter);
         unsafe {
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
+            self.drop_glass();
             let _ = DestroyWindow(self.hwnd);
             self.icons.iter().for_each(|i| drop(DestroyIcon(*i)));
         }
@@ -301,7 +347,7 @@ fn pressed(key: VIRTUAL_KEY) -> bool {
 }
 
 /// Keys that are not text, and letters used with Ctrl.
-fn special_key(key: VIRTUAL_KEY) -> Option<SharedString> {
+pub(super) fn special_key(key: VIRTUAL_KEY) -> Option<SharedString> {
     let k = match key {
         VK_BACK => Key::Backspace,
         VK_TAB => Key::Tab,

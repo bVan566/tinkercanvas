@@ -36,9 +36,24 @@ impl PhysicalRect {
     pub fn contains_rect(&self, o: &PhysicalRect) -> bool {
         self.left <= o.left && self.top <= o.top && self.right >= o.right && self.bottom >= o.bottom
     }
+    pub fn overlaps(&self, o: &PhysicalRect) -> bool {
+        self.left < o.right && o.left < self.right && self.top < o.bottom && o.top < self.bottom
+    }
     fn is_empty(&self) -> bool {
         self.right <= self.left || self.bottom <= self.top
     }
+}
+
+/// Where a panel goes beside a strip along the top or bottom of a monitor:
+/// its middle at `centre` where there is room, `gap` away from the strip and
+/// from the sides of the monitor.
+pub fn beside(strip: PhysicalRect, monitor: PhysicalRect, size: (i32, i32), gap: i32, centre: i32) -> PhysicalRect {
+    let width = size.0.min(monitor.width() - 2 * gap);
+    let height = size.1.min(monitor.height() - strip.height() - 2 * gap);
+    let left = (centre - width / 2).min(monitor.right - gap - width).max(monitor.left + gap);
+    let below = strip.top - monitor.top <= monitor.bottom - strip.bottom;
+    let top = if below { strip.bottom + gap } else { strip.top - gap - height };
+    PhysicalRect { left, top, right: left + width, bottom: top + height }
 }
 
 /// Which edges a drag is changing. All four means a move.
@@ -156,6 +171,29 @@ pub fn snap(r: Rect, edges: Edges, area: (f32, f32), min: (f32, f32), neighbours
     Rect { x, y, w, h }
 }
 
+/// The first place for a widget of `size` that keeps a gap from every rectangle
+/// in `taken`: columns from the right edge of `area` leftwards, each from the
+/// top down, `margin` in from the edges. `None` if there is no room.
+pub fn free_spot(area: (f32, f32), size: (f32, f32), margin: f32, taken: &[Rect]) -> Option<Rect> {
+    let (w, h) = size;
+    let clear = |r: &Rect, t: &Rect| {
+        r.right() + GAP <= t.x || t.right() + GAP <= r.x || r.bottom() + GAP <= t.y || t.bottom() + GAP <= r.y
+    };
+    let mut x = ((area.0 - margin - w) / GRID).floor() * GRID;
+    while x >= 0.0 {
+        let mut y = margin;
+        while y + h <= area.1 {
+            let r = Rect { x, y, w, h };
+            match taken.iter().filter(|t| !clear(&r, t)).map(|t| t.bottom() + GAP).reduce(f32::max) {
+                None => return Some(r),
+                Some(below) => y = (below / GRID).ceil() * GRID,
+            }
+        }
+        x -= GRID;
+    }
+    None
+}
+
 /// True if `covers` together hide every pixel of `target`.
 pub fn fully_covered(target: PhysicalRect, covers: impl IntoIterator<Item = PhysicalRect>) -> bool {
     let mut open = vec![target];
@@ -194,6 +232,19 @@ pub fn fully_covered(target: PhysicalRect, covers: impl IntoIterator<Item = Phys
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panels_open_beside_their_strip() {
+        let r = |left, top, right, bottom| PhysicalRect { left, top, right, bottom };
+        let monitor = r(0, 0, 1920, 1080);
+        assert_eq!(beside(r(0, 0, 1920, 28), monitor, (700, 400), 6, 960), r(610, 34, 1310, 434));
+        assert_eq!(beside(r(0, 0, 1920, 28), monitor, (700, 400), 6, 1900), r(1214, 34, 1914, 434));
+        assert_eq!(beside(r(0, 0, 1920, 28), monitor, (700, 400), 6, 10), r(6, 34, 706, 434));
+        assert_eq!(beside(r(0, 1052, 1920, 1080), monitor, (700, 400), 6, 960), r(610, 646, 1310, 1046));
+        // Never larger than there is room for.
+        let small = r(1920, 0, 2560, 360);
+        assert_eq!(beside(r(1920, 0, 2560, 28), small, (700, 400), 6, 2240), r(1926, 34, 2554, 354));
+    }
 
     const AREA: (f32, f32) = (1920.0, 1032.0);
     const MIN: (f32, f32) = (136.0, 40.0);
@@ -234,6 +285,20 @@ mod tests {
         let a = r(8.0, 8.0, 101.0, 50.0).to_physical((0, 0), 1.25);
         let b = r(109.0, 8.0, 77.0, 50.0).to_physical((0, 0), 1.25);
         assert_eq!(a.right, b.left);
+    }
+
+    #[test]
+    fn free_spots_stack_down_then_leftwards() {
+        let size = (264.0, 128.0);
+        let first = free_spot(AREA, size, 24.0, &[]).unwrap();
+        assert_eq!(first, r(1632.0, 24.0, 264.0, 128.0));
+        let second = free_spot(AREA, size, 24.0, &[first]).unwrap();
+        assert_eq!(second, r(1632.0, 160.0, 264.0, 128.0));
+        // A full column sends the next widget to the left of it, one gap away.
+        let column = r(1632.0, 0.0, 264.0, 1032.0);
+        let beside = free_spot(AREA, size, 24.0, &[column]).unwrap();
+        assert_eq!(beside, r(1360.0, 24.0, 264.0, 128.0));
+        assert_eq!(free_spot((300.0, 200.0), size, 24.0, &[r(0.0, 0.0, 300.0, 200.0)]), None);
     }
 
     #[test]

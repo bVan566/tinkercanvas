@@ -1,6 +1,6 @@
 [package]
 name = "tinkercanvas-engine"
-version = "0.2.0"
+version = "0.4.0"
 edition = "2024"
 publish = false
 license = "MIT"
@@ -25,12 +25,18 @@ toml_edit = "0.25"
 windows-numerics = "0.3"
 windows = { version = "0.62.2", features = [
     "System",
+    "Wdk_Graphics_Direct3D",
     "UI_Composition",
     "UI_Composition_Desktop",
     "UI_ViewManagement",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
@@ -38,6 +44,8 @@ windows = { version = "0.62.2", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",

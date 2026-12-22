@@ -1,0 +1,337 @@
+// Stealth Mode's status bar: one row along a screen edge, with the time in the
+// middle and everything else spread evenly to both sides of it.
+
+import { Theme } from "@engine/theme.slint";
+import { Ring } from "@engine/parts.slint";
+import { IconButton, Slider } from "controls.slint";
+
+export struct BarItem {
+    // 0 a figure, 1 the volume, 2 what is playing, 3 buttons, 4 network speeds, 5 the time
+    kind: int,
+    // What a click on it is about.
+    module: string,
+    label: string,
+    value: string,
+    // Room kept for the value, in characters, so that its neighbours stay put.
+    room: int,
+    // Has a ring that fills up to `fraction`.
+    metered: bool,
+    fraction: float,
+    // Has a star beside it.
+    starred: bool,
+    // Quieter, as while there is nothing to show yet.
+    quiet: bool,
+    clickable: bool,
+}
+
+export struct BarTool {
+    name: string,
+    icon: string,
+}
+
+// What the livelier items show and do.
+export global BarState {
+    in-out property <float> level;
+    in property <bool> muted;
+    in property <bool> sound-ready;
+    in-out property <bool> level-held;
+    callback set-level(level: float);
+    callback mute();
+
+    in property <string> media-title;
+    in property <string> media-artist;
+    in property <bool> playing;
+    in property <bool> can-toggle;
+    in property <bool> can-go-back;
+    in property <bool> can-skip;
+    callback media-pressed(button: int);
+
+    in property <[BarTool]> tools;
+    callback tool-pressed(i: int);
+
+    // Where the middle of the item is along the bar comes with it.
+    callback clicked(module: string, at: length);
+    // A small screen, or large text.
+    in-out property <bool> narrow;
+}
+
+component Small inherits Text {
+    color: Theme.muted;
+    font-size: 10.5px;
+    overflow: elide;
+}
+
+component Strong inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: elide;
+}
+
+component Star inherits Path {
+    width: 14px;
+    height: 14px;
+    viewbox-width: 8; viewbox-height: 8;
+    fill: Theme.accent;
+    commands: "M 4 0 L 5 3 L 8 4 L 5 5 L 4 8 L 3 5 L 0 4 L 3 3 Z";
+}
+
+component Figure inherits HorizontalLayout {
+    in property <BarItem> item;
+    spacing: 9px;
+    if item.metered && !BarState.narrow: VerticalLayout {
+        alignment: center;
+        Ring {
+            width: 24px;
+            height: 24px;
+            thickness: 3px;
+            value: item.fraction;
+        }
+    }
+    if item.starred: VerticalLayout {
+        alignment: center;
+        Star { }
+    }
+    VerticalLayout {
+        alignment: center;
+        Small { text: item.label; }
+        Strong {
+            text: item.value;
+            min-width: item.room * 7.4px;
+            color: item.metered && item.fraction >= 0.895 ? Theme.warning : item.quiet ? Theme.muted : Theme.text;
+        }
+    }
+}
+
+component Speeds inherits VerticalLayout {
+    in property <BarItem> item;
+    alignment: center;
+    spacing: 1px;
+    for down in [true, false]: HorizontalLayout {
+        spacing: 6px;
+        Text { text: down ? "↓" : "↑"; color: Theme.accent; font-size: 11px; font-weight: 600; }
+        Text { text: down ? item.value : item.label; color: Theme.text; font-size: 11.5px; min-width: item.room * 6.4px; }
+    }
+}
+
+component Time inherits VerticalLayout {
+    in property <BarItem> item;
+    alignment: center;
+    Text {
+        text: item.value;
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+    Small { text: item.label; font-size: 11px; horizontal-alignment: center; }
+}
+
+// The volume: a button to mute, and a slider. The wheel works on all of it.
+component SoundStrip inherits Rectangle {
+    width: words.preferred-width;
+    function pick(level: float) {
+        BarState.level = level;
+        BarState.set-level(level);
+    }
+    TouchArea {
+        scroll-event(e) => {
+            if BarState.sound-ready { root.pick(clamp(BarState.level + (e.delta-y > 0 ? 0.02 : -0.02), 0, 1)); }
+            accept
+        }
+    }
+    words := HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                width: 30px;
+                height: 30px;
+                name: BarState.muted ? "Unmute" : "Mute";
+                icon: BarState.muted ? "\u{e74f}" : "\u{e767}";
+                size: 15px;
+                enabled: BarState.sound-ready;
+                clicked => { BarState.mute(); }
+            }
+        }
+        if !BarState.narrow: VerticalLayout {
+            alignment: center;
+            width: 110px;
+            Slider {
+                enabled: BarState.sound-ready;
+                value: BarState.level;
+                dim: BarState.muted || !BarState.sound-ready;
+                changed held => { BarState.level-held = self.held; }
+                picked(v) => { root.pick(v); }
+            }
+        }
+        Strong {
+            text: BarState.sound-ready ? round(BarState.level * 100) : "–";
+            width: 26px;
+            color: BarState.muted ? Theme.muted : Theme.text;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component MediaStrip inherits HorizontalLayout {
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            height: 30px;
+            spacing: 2px;
+            IconButton { width: 28px; height: 30px; size: 12px; name: "Previous"; icon: "\u{e892}"; enabled: BarState.can-go-back; clicked => { BarState.media-pressed(0); } }
+            play := IconButton {
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                background: play.hover ? Theme.accent.with-alpha(0.4) : Theme.accent.with-alpha(0.22);
+                size: 13px;
+                name: BarState.playing ? "Pause" : "Play";
+                icon: BarState.playing ? "\u{e769}" : "\u{e768}";
+                enabled: BarState.can-toggle;
+                clicked => { BarState.media-pressed(1); }
+            }
+            IconButton { width: 28px; height: 30px; size: 12px; name: "Next"; icon: "\u{e893}"; enabled: BarState.can-skip; clicked => { BarState.media-pressed(2); } }
+        }
+    }
+    // One width for every title, so that a new track moves nothing.
+    VerticalLayout {
+        width: BarState.narrow ? 90px : 150px;
+        alignment: center;
+        Strong { text: BarState.media-title; font-size: 12px; color: BarState.playing ? Theme.text : Theme.muted; }
+        if BarState.media-artist != "": Small { text: BarState.media-artist; }
+    }
+}
+
+// Buttons that say what they do while the pointer is there. The name covers
+// what is beside it rather than pushing it along.
+component ToolStrip inherits Rectangle {
+    private property <int> over: -1;
+    width: words.preferred-width;
+    words := HorizontalLayout {
+        spacing: 4px;
+        for tool[i] in BarState.tools: VerticalLayout {
+            alignment: center;
+            button := IconButton {
+                width: 32px;
+                height: 32px;
+                size: 15px;
+                name: tool.name;
+                icon: tool.icon;
+                clicked => { BarState.tool-pressed(i); }
+                changed hover => {
+                    if button.hover {
+                        root.over = i;
+                    } else if root.over == i {
+                        root.over = -1;
+                    }
+                }
+            }
+        }
+    }
+    if root.over >= 0: Rectangle {
+        x: -self.width - 6px;
+        y: (root.height - self.height) / 2;
+        width: name.preferred-width + 20px;
+        height: 26px;
+        border-radius: 13px;
+        background: #262b35;
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.5);
+        name := Text {
+            text: BarState.tools[root.over].name;
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Entry inherits Rectangle {
+    in property <BarItem> item;
+    width: body.preferred-width;
+    // Reaches a little beyond the words, without taking part in the spacing.
+    Rectangle {
+        x: -10px;
+        y: 5px;
+        width: root.width + 20px;
+        height: root.height - 10px;
+        border-radius: 8px;
+        background: area.has-hover ? #ffffff18 : transparent;
+        animate background { duration: Theme.animate ? 120ms : 0ms; }
+        area := TouchArea {
+            enabled: root.item.clickable;
+            mouse-cursor: pointer;
+            clicked => { BarState.clicked(root.item.module, root.absolute-position.x + root.width / 2); }
+        }
+    }
+    body := HorizontalLayout {
+        x: 0;
+        height: root.height;
+        if root.item.kind == 0: Figure { item: root.item; }
+        if root.item.kind == 1: SoundStrip { }
+        if root.item.kind == 2: MediaStrip { }
+        if root.item.kind == 3: ToolStrip { }
+        if root.item.kind == 4: Speeds { item: root.item; }
+        if root.item.kind == 5: Time { item: root.item; }
+    }
+}
+
+export component BarWindow inherits Window {
+    // Without anything in the middle, `before` has the whole bar.
+    in property <[BarItem]> before;
+    in property <[BarItem]> middle;
+    in property <[BarItem]> after;
+    // Along the bottom of the screen; the hairline faces the desktop.
+    in property <bool> at-bottom;
+
+    background: transparent;
+    no-frame: true;
+    default-font-family: Theme.font;
+    default-font-size: 12px;
+
+    private property <length> centre: root.middle.length > 0 ? 150px : 0px;
+    private property <length> side: root.middle.length > 0 ? (root.width - root.centre) / 2 : root.width;
+    changed width => { BarState.narrow = root.width < 1600px; }
+
+    Rectangle {
+        // Small text on a strip this thin needs more behind it than a widget's.
+        background: Theme.surface.with-alpha(max(Theme.surface-opacity, 0.74));
+    }
+    // Light that gathers behind the time, and along the edge towards the desktop.
+    Rectangle {
+        background: @linear-gradient(90deg, transparent 25%, Theme.accent.with-alpha(0.13) 50%, transparent 75%);
+    }
+    Rectangle {
+        y: root.at-bottom ? 0px : parent.height - self.height;
+        height: 1px;
+        background: @linear-gradient(90deg, Theme.accent.with-alpha(0.08), Theme.accent.with-alpha(0.8) 50%, Theme.accent.with-alpha(0.08));
+    }
+    Rectangle {
+        opacity: Theme.paused ? 0.45 : 1;
+        HorizontalLayout {
+            x: 0;
+            width: root.side;
+            height: root.height;
+            alignment: space-evenly;
+            for item in root.before: Entry { item: item; }
+        }
+        HorizontalLayout {
+            x: root.side;
+            width: root.centre;
+            height: root.height;
+            alignment: center;
+            for item in root.middle: Entry { item: item; }
+        }
+        HorizontalLayout {
+            x: root.side + root.centre;
+            width: root.middle.length > 0 ? root.side : 0px;
+            height: root.height;
+            alignment: space-evenly;
+            for item in root.after: Entry { item: item; }
+        }
+    }
+}

@@ -1,0 +1,218 @@
+// The forecast that opens from the weather on Stealth Mode's status bar: now,
+// and a card for each day there is, sharing the width.
+
+import { Theme } from "@engine/theme.slint";
+import { Label, Value } from "@engine/parts.slint";
+import { TextButton } from "controls.slint";
+import { Ground } from "ground.slint";
+
+export struct ForecastDay {
+    name: string,
+    // As for SkyIcon.
+    sky: int,
+    condition: string,
+    high: string,
+    low: string,
+    // Empty when rain and snow are unlikely.
+    precipitation: string,
+}
+
+component Shape inherits Path {
+    viewbox-width: 24; viewbox-height: 24;
+    stroke-line-cap: round;
+}
+
+// 0 clear, 1 partly cloudy, 2 cloudy, 3 fog, 4 rain, 5 snow, 6 thunder
+component SkyIcon inherits Rectangle {
+    in property <int> sky;
+    in property <bool> night;
+    private property <length> unit: root.width / 24;
+    private property <bool> sun: root.sky <= 1;
+    private property <bool> falling: root.sky >= 3;
+    height: root.width;
+
+    // The sun or moon: whole, or looking out from behind a cloud.
+    if root.sun: Rectangle {
+        private property <length> size: root.sky == 0 ? root.width : root.width * 0.72;
+        x: root.width - self.size;
+        y: 0;
+        width: self.size;
+        height: self.size;
+        if !root.night: Shape {
+            width: 100%;
+            height: 100%;
+            fill: #ffc857;
+            commands: "M 12 7 A 5 5 0 1 1 11.99 7 Z";
+        }
+        if !root.night: Shape {
+            width: 100%;
+            height: 100%;
+            stroke: #ffc857;
+            stroke-width: max(1.3px, root.unit * 1.5);
+            commands: "M 12 1.5 L 12 3.8 M 12 20.2 L 12 22.5 M 1.5 12 L 3.8 12 M 20.2 12 L 22.5 12 M 4.6 4.6 L 6.2 6.2 M 17.8 17.8 L 19.4 19.4 M 4.6 19.4 L 6.2 17.8 M 17.8 6.2 L 19.4 4.6";
+        }
+        if root.night: Shape {
+            width: 100%;
+            height: 100%;
+            fill: #d9e1ff;
+            commands: "M 20 14.5 A 8.5 8.5 0 1 1 9.5 4 A 7 7 0 0 0 20 14.5 Z";
+        }
+    }
+    if root.sky >= 1: Shape {
+        x: root.sky == 1 ? -root.unit : 0px;
+        y: root.falling ? -3.5 * root.unit : root.sky == 1 ? 3 * root.unit : 0px;
+        width: root.width;
+        height: root.height;
+        fill: root.sky == 6 ? #a9b2c6 : #d5dbe6;
+        commands: "M 7 19 A 4.5 4.5 0 0 1 6.5 10.1 A 6 6 0 0 1 18 9.5 A 4.8 4.8 0 0 1 18 19 Z";
+    }
+    if root.sky == 3: Shape {
+        width: 100%;
+        height: 100%;
+        stroke: #d5dbe6;
+        stroke-width: max(1.3px, root.unit * 1.5);
+        commands: "M 4 18.5 L 20 18.5 M 7 22 L 17 22";
+    }
+    if root.sky == 4: Shape {
+        width: 100%;
+        height: 100%;
+        stroke: #6cb6ff;
+        stroke-width: max(1.3px, root.unit * 1.6);
+        commands: "M 8 18 L 6.5 22 M 13 18 L 11.5 22 M 18 18 L 16.5 22";
+    }
+    if root.sky == 5: Shape {
+        width: 100%;
+        height: 100%;
+        fill: #ffffff;
+        commands: "M 7 18 A 1.3 1.3 0 1 1 6.99 18 Z M 12.5 20 A 1.3 1.3 0 1 1 12.49 20 Z M 18 18 A 1.3 1.3 0 1 1 17.99 18 Z";
+    }
+    if root.sky == 6: Shape {
+        width: 100%;
+        height: 100%;
+        fill: #ffc857;
+        commands: "M 13.5 13 L 8.5 19 L 11.5 19 L 10.5 23.5 L 16 17 L 12.8 17 Z";
+    }
+}
+
+component DayPanel inherits Rectangle {
+    in property <ForecastDay> day;
+    in property <bool> today;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    background: root.today ? Theme.accent.with-alpha(0.14) : #ffffff0a;
+    border-width: 1px;
+    border-color: root.today ? Theme.accent.with-alpha(0.45) : transparent;
+    VerticalLayout {
+        padding: 10px;
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 6px;
+        alignment: start;
+        Value { text: root.day.name; font-size: 13px; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+        HorizontalLayout {
+            alignment: center;
+            SkyIcon { width: 38px; sky: root.day.sky; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Value { text: root.day.high; font-size: 17px; font-weight: 600; }
+            Value { text: root.day.low; font-size: 17px; color: Theme.muted; }
+        }
+        Text {
+            height: 34px;
+            text: root.day.condition;
+            color: Theme.text;
+            font-size: 11.5px;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        Label {
+            text: root.day.precipitation;
+            color: Theme.accent;
+            font-size: 11px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component ForecastWindow inherits Ground {
+    in property <bool> ready;
+    in property <string> location;
+    in property <string> temperature;
+    in property <string> condition;
+    in property <string> high-low;
+    in property <int> sky;
+    in property <bool> night;
+    in property <[ForecastDay]> days;
+    in property <string> updated;
+    // Why the forecast is missing or old; empty when all is well.
+    in property <string> status;
+    in property <bool> stale;
+    callback refresh();
+    callback open-settings();
+
+    if !root.ready: Label {
+        x: 20px;
+        y: 0;
+        width: root.width - 40px;
+        height: root.height - 50px;
+        text: root.status != "" ? root.status : "Getting the forecast…";
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.ready: HorizontalLayout {
+        x: 18px;
+        y: 12px;
+        width: root.width - 36px;
+        height: 60px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            SkyIcon { width: 46px; sky: root.sky; night: root.night; }
+        }
+        Value { text: root.temperature; font-size: 40px; font-weight: 600; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Value { text: root.condition; font-size: 15px; font-weight: 600; overflow: elide; }
+            Label { text: root.high-low; }
+        }
+        VerticalLayout {
+            alignment: center;
+            max-width: 230px;
+            Label { text: root.location; color: Theme.text; horizontal-alignment: right; }
+            Label { text: root.updated; font-size: 11px; color: root.stale ? Theme.warning : Theme.muted; horizontal-alignment: right; }
+        }
+    }
+    if root.ready: HorizontalLayout {
+        x: 14px;
+        y: 82px;
+        width: root.width - 28px;
+        height: 178px;
+        spacing: 8px;
+        for day[i] in root.days: DayPanel {
+            // As wide as each other, whatever is written in them.
+            width: (root.width - 28px - (root.days.length - 1) * 8px) / max(1, root.days.length);
+            day: day;
+            today: i == 0;
+        }
+    }
+    HorizontalLayout {
+        x: 14px;
+        y: root.height - 42px;
+        width: root.width - 28px;
+        height: 30px;
+        spacing: 6px;
+        Label {
+            horizontal-stretch: 1;
+            text: root.ready && root.status != "" ? root.status : "Powered by WeatherAPI.com";
+            font-size: 11px;
+            color: root.ready && root.status != "" ? Theme.warning : Theme.muted;
+        }
+        TextButton { name: "Refresh"; icon: "\u{e72c}"; clicked => { root.refresh(); } }
+        TextButton { name: "Weather settings"; icon: "\u{e713}"; clicked => { root.open-settings(); } }
+    }
+}

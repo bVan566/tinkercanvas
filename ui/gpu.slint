@@ -1,0 +1,139 @@
+import { Theme } from "@engine/theme.slint";
+import { Label, Value, Bar, WidgetFrame } from "@engine/parts.slint";
+import { Chart } from "chart.slint";
+
+// One graphics adapter, rearranged to the space it is given:
+//   strip    - one slim row, for stacking
+//   card     - utilization above a bar, with the adapter and its memory
+//   expanded - also a minute of history and the temperature
+// A figure Windows does not give reads "n/a", never 0%.
+export component GpuWidget inherits WidgetFrame {
+    name: "GPU";
+    in property <bool> ready;
+    in property <string> adapter;
+    in property <string> full-name;
+    in property <bool> several;
+    in property <bool> load-known;
+    in property <float> load;
+    in property <string> memory-label: "VRAM";
+    in property <string> memory;
+    in property <bool> memory-known;
+    in property <float> memory-fraction;
+    in property <string> temperature;
+    in property <string> line;
+    in property <string> area;
+    in property <string> note;
+
+    private property <string> percent: !root.ready ? "–" : root.load-known ? round(root.load * 100) + "%" : "n/a";
+    private property <float> shown: root.load-known ? root.load : 0;
+    private property <string> detail: root.note != "" ? root.note : root.memory-label + " " + root.memory;
+    private property <bool> expanded: root.height >= 168px && root.width >= 200px;
+    private property <bool> strip: !root.expanded && root.height < 88px;
+    // Which adapter is measured, whenever there is a choice to be confused by.
+    private property <bool> named: root.several || root.note != "";
+
+    if root.strip: VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 6px;
+            Label { text: root.name; color: Theme.text; }
+            Label {
+                text: root.named && root.width >= 184px ? root.adapter : "";
+                horizontal-stretch: 1;
+                font-size: 11px;
+            }
+            Value { text: root.percent; font-weight: 600; font-size: 13px; }
+        }
+        Bar { value: root.shown; height: 4px; }
+        if root.height >= 60px: Label { text: root.detail; font-size: 11px; }
+    }
+
+    if !root.strip && !root.expanded: VerticalLayout {
+        padding: Theme.padding;
+        alignment: space-between;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Label { text: root.name; }
+            Label {
+                text: root.named || root.width >= 200px ? root.adapter : "";
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Value {
+                text: root.percent;
+                font-size: clamp(root.height * 0.27, 22px, 40px);
+                font-weight: 600;
+            }
+            Label {
+                text: root.temperature;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+            }
+        }
+        Bar { value: root.shown; }
+        Label { text: root.detail; font-size: 11px; }
+    }
+
+    if root.expanded: VerticalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Label { text: root.name; }
+            Label {
+                text: root.full-name;
+                color: Theme.text;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center;
+                Value {
+                    text: root.percent;
+                    font-size: clamp(root.height * 0.16, 24px, 44px);
+                    font-weight: 600;
+                }
+                Label {
+                    text: root.note != "" ? root.note : root.load-known ? "utilization" : "not reported";
+                    font-size: 11px;
+                }
+            }
+            Chart {
+                horizontal-stretch: 1;
+                line: root.line;
+                area: root.area;
+            }
+        }
+        HorizontalLayout {
+            Label { text: root.memory-label; font-size: 11px; }
+            Label {
+                text: root.memory;
+                font-size: 11px;
+                color: Theme.text;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+            }
+        }
+        Bar { value: root.memory-known ? root.memory-fraction : 0; }
+        HorizontalLayout {
+            Label { text: "Temperature"; font-size: 11px; }
+            Label {
+                text: root.temperature != "" ? root.temperature : "not reported";
+                font-size: 11px;
+                color: root.temperature != "" ? Theme.text : Theme.muted;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}

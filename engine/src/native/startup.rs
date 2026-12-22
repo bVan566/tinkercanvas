@@ -74,7 +74,7 @@ pub fn set(app: &App, on: bool, explicit_config: Option<&std::path::Path>) -> wi
     }
 }
 
-fn read_string(key: PCWSTR, name: &HSTRING) -> Option<String> {
+pub(super) fn read_string(key: PCWSTR, name: &HSTRING) -> Option<String> {
     let mut buf = vec![0u16; 2048];
     let mut len = (buf.len() * 2) as u32;
     let r = unsafe {

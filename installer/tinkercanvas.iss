@@ -49,7 +49,7 @@ Source: "{#Stage}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversi
 Source: "{#Stage}\made-with-slint.svg"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#ExeName}"; Comment: "Desktop widgets for CPU, memory and storage"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#ExeName}"; Comment: "Desktop widgets, Stealth Mode and Wallpaper Studio"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; Tasks: desktopicon
 
 [Registry]
@@ -63,6 +63,12 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupA
 Filename: "{app}\{#ExeName}"; Description: "Start {#AppName} now"; Flags: nowait postinstall skipifsilent
 ; A silent update starts it again if it was running.
 Filename: "{app}\{#ExeName}"; Parameters: "--background"; Flags: nowait skipifnotsilent; Check: WasRunning
+
+[UninstallRun]
+; After closing it, before its files go: gives Windows its own screen saver and
+; wallpaper back where those from TinkerCanvas are in use, and removes the
+; screen saver's copy of the program. Settings and the library stay.
+Filename: "{app}\{#ExeName}"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "GiveBack"
 
 [Code]
 var

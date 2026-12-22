@@ -1,0 +1,132 @@
+import { Theme } from "@engine/theme.slint";
+import { Label, Value, WidgetFrame } from "@engine/parts.slint";
+import { Chart, Chip } from "chart.slint";
+
+component Rate {
+    in property <string> arrow;
+    in property <string> value;
+    in property <color> tint;
+    in property <length> size: 13px;
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        Value { text: root.arrow; color: root.tint; font-size: root.size; }
+        Value { text: root.value; font-size: root.size; font-weight: 600; }
+    }
+}
+
+// Download and upload speed of one adapter, rearranged to the space it is given:
+//   strip    - both speeds, side by side or one above the other
+//   card     - the adapter and both speeds
+//   expanded - also a minute of history; the adapter name chooses another
+export component NetworkWidget inherits WidgetFrame {
+    name: "Network";
+    in property <bool> ready;
+    in property <string> adapter;
+    in property <string> description;
+    in property <bool> pinned;
+    // "Disconnected", "Offline" or "Not present"; empty while traffic flows.
+    in property <string> status;
+    in property <string> down: "–";
+    in property <string> up: "–";
+    in property <string> down-line;
+    in property <string> down-area;
+    in property <string> up-line;
+    in property <string> peak;
+    callback next-adapter();
+
+    private property <bool> expanded: root.height >= 168px && root.width >= 200px;
+    private property <bool> strip: !root.expanded && root.height < 88px;
+    private property <bool> offline: root.ready && root.status != "";
+    private property <color> up-tint: Theme.secondary;
+
+    if root.strip && root.offline: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        Label { text: root.adapter; color: Theme.text; }
+        Label { text: root.status; color: Theme.warning; horizontal-alignment: right; horizontal-stretch: 1; }
+    }
+
+    // Side by side when there is width for it, otherwise one above the other.
+    if root.strip && !root.offline && (root.width >= 232px || root.height < 56px): HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        alignment: space-between;
+        Rate { arrow: "↓"; value: root.down; tint: Theme.accent; }
+        Rate { arrow: "↑"; value: root.up; tint: root.up-tint; }
+    }
+    if root.strip && !root.offline && root.width < 232px && root.height >= 56px: VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        spacing: 2px;
+        Rate { arrow: "↓"; value: root.down; tint: Theme.accent; }
+        Rate { arrow: "↑"; value: root.up; tint: root.up-tint; }
+    }
+
+    if !root.strip && !root.expanded: VerticalLayout {
+        padding: Theme.padding;
+        alignment: space-between;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Label { text: root.name; }
+            Label {
+                text: root.adapter;
+                color: root.pinned ? Theme.accent : Theme.muted;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+            }
+        }
+        if root.offline: Value { text: root.status; font-size: 18px; font-weight: 600; color: Theme.warning; }
+        if !root.offline: VerticalLayout {
+            spacing: 4px;
+            Rate { arrow: "↓"; value: root.down; tint: Theme.accent; size: clamp(root.height * 0.15, 15px, 22px); }
+            Rate { arrow: "↑"; value: root.up; tint: root.up-tint; size: clamp(root.height * 0.15, 15px, 22px); }
+        }
+    }
+
+    if root.expanded: VerticalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Label { text: root.name; }
+            Rectangle { horizontal-stretch: 1; }
+            Chip {
+                text: root.adapter;
+                chosen: root.pinned;
+                clicked => { root.next-adapter(); }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Chart {
+                width: parent.width;
+                height: parent.height;
+                area: root.down-area;
+                line: root.down-line;
+                second-line: root.up-line;
+            }
+            if !root.offline: Label {
+                x: parent.width - self.width - 6px;
+                y: 4px;
+                text: root.peak;
+                font-size: 11px;
+            }
+            if root.offline: Value {
+                text: root.status;
+                color: Theme.warning;
+                font-weight: 600;
+                font-size: 15px;
+            }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            Rate { arrow: "↓"; value: root.down; tint: Theme.accent; size: 15px; }
+            Rate { arrow: "↑"; value: root.up; tint: root.up-tint; size: 15px; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}

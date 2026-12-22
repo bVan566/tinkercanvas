@@ -2,6 +2,9 @@
 // knows about CPU, memory or storage.
 export global Theme {
     in property <color> accent: #6cb6ff;
+    // A second series beside the accent, such as uploads.
+    in property <color> secondary: #ffffffa6;
+    in property <color> border: #ffffff26;
     in property <float> surface-opacity: 0.45;
     in property <length> radius: 12px;
     in property <float> interface-scale: 1;
@@ -15,7 +18,6 @@ export global Theme {
     out property <color> text: #fffffff2;
     out property <color> muted: #ffffffa6;
     out property <color> track: #ffffff24;
-    out property <color> border: #ffffff26;
     out property <color> warning: #ffb454;
 
     out property <length> padding: 16px;

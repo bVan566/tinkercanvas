@@ -45,7 +45,7 @@ impl Widget for Gauge {
                 self.view.set_detail(format!("{:.1} of {:.1} GB", gb(used), gb(total)).into());
                 self.set(used as f32 / total as f32);
             }
-            Reading::Storage(_) => {}
+            _ => {}
         }
     }
     theme_glue!(view, ui::Theme);

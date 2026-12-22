@@ -1,0 +1,230 @@
+// The current wallpaper and the slideshow's controls: the desktop module, and
+// the panel that opens from Stealth Mode's status bar. Both show `Paper`.
+
+import { Theme } from "@engine/theme.slint";
+import { Label, Value, WidgetFrame } from "@engine/parts.slint";
+import { Icon, IconButton, Press, TextButton } from "controls.slint";
+import { Ground } from "ground.slint";
+
+export global Paper {
+    in property <string> title;
+    in property <string> collection;
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <bool> empty; // no pictures were added yet
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <bool> favourite;
+    in property <bool> can-go-back;
+    in property <string> problem;
+    in property <[string]> collections;
+    in property <int> active: -1;
+
+    // What the module shows; the panel has everything.
+    in property <bool> show-picture: true;
+    in property <bool> show-collection: true;
+    in property <bool> show-steps: true;
+    in property <bool> show-play: true;
+    in property <bool> show-shuffle: true;
+    in property <bool> show-favourite: true;
+    in property <bool> show-studio: true;
+
+    callback previous();
+    callback next();
+    callback toggle-play();
+    callback toggle-shuffle();
+    callback toggle-favourite();
+    callback choose(i: int);
+    callback open();
+    callback show-saver();
+    callback screen-off();
+}
+
+component Controls inherits HorizontalLayout {
+    in property <bool> all: true; // also shuffle, favourite and the way to the window
+    in property <bool> whole; // whatever the module leaves out
+    spacing: 2px;
+    if root.all && (root.whole || Paper.show-shuffle): IconButton {
+        width: 28px;
+        height: 28px;
+        size: 13px;
+        name: Paper.shuffle ? "Shuffle is on" : "Shuffle is off";
+        icon: "\u{e8b1}";
+        tint: Paper.shuffle ? Theme.accent : Theme.muted;
+        clicked => { Paper.toggle-shuffle(); }
+    }
+    if root.whole || Paper.show-steps: IconButton { width: 28px; height: 28px; size: 12px; name: "Previous wallpaper"; icon: "\u{e892}"; enabled: Paper.can-go-back; clicked => { Paper.previous(); } }
+    if root.whole || Paper.show-play: play := IconButton {
+        width: 30px;
+        height: 28px;
+        border-radius: 14px;
+        background: play.hover ? Theme.accent.with-alpha(0.4) : Theme.accent.with-alpha(0.22);
+        size: 12px;
+        name: Paper.playing ? "Pause the slideshow" : "Play the slideshow";
+        icon: Paper.playing ? "\u{e769}" : "\u{e768}";
+        clicked => { Paper.toggle-play(); }
+    }
+    if root.whole || Paper.show-steps: IconButton { width: 28px; height: 28px; size: 12px; name: "Next wallpaper"; icon: "\u{e893}"; clicked => { Paper.next(); } }
+    if root.all && (root.whole || Paper.show-favourite): IconButton {
+        width: 28px;
+        height: 28px;
+        size: 13px;
+        enabled: Paper.has-picture;
+        name: Paper.favourite ? "Remove from favourites" : "Add to favourites";
+        icon: Paper.favourite ? "\u{eb52}" : "\u{eb51}";
+        tint: Paper.favourite ? Theme.accent : Theme.muted;
+        clicked => { Paper.toggle-favourite(); }
+    }
+    if root.all && !root.whole && Paper.show-studio: IconButton {
+        width: 28px;
+        height: 28px;
+        size: 13px;
+        name: "Wallpaper Studio";
+        icon: "\u{e8a7}";
+        tint: Theme.muted;
+        clicked => { Paper.open(); }
+    }
+}
+
+component Words inherits VerticalLayout {
+    alignment: center;
+    Value { text: Paper.title != "" ? Paper.title : "Wallpaper Studio"; font-weight: 600; overflow: elide; }
+    if Paper.problem != "": Label { text: Paper.problem; font-size: 11px; color: Theme.warning; }
+    if Paper.problem == "" && Paper.collection != "" && Paper.show-collection: Label { text: Paper.collection; font-size: 11px; }
+    if Paper.problem == "" && Paper.title == "": Label { text: "Press play to begin"; font-size: 11px; }
+}
+
+component Picture inherits Rectangle {
+    Image { width: 100%; height: 100%; source: Paper.picture; image-fit: fill; }
+}
+
+component Setup inherits Rectangle {
+    VerticalLayout {
+        padding: 12px;
+        alignment: center;
+        spacing: 4px;
+        Value { text: "Wallpaper Studio"; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+        if root.height >= 64px: Label { text: "Click to add pictures"; horizontal-alignment: center; font-size: 11px; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { Paper.open(); } }
+}
+
+// Rearranged to the space it is given: a strip, a card with the picture beside
+// the words, or the picture above everything.
+export component WallpaperWidget inherits WidgetFrame {
+    name: "Wallpaper";
+    private property <bool> ready: !Paper.empty || Paper.has-picture;
+    private property <bool> tall: root.height >= 150px;
+    private property <bool> strip: root.height < 76px;
+    private property <bool> pictured: Paper.has-picture && Paper.show-picture;
+    // The room for the picture, for the program to prepare it at that size.
+    private property <length> below: root.width >= 250px ? 76px : 108px;
+    out property <length> art-width: root.tall ? root.width - 20px : min(root.art-height * 16 / 9, root.width * 0.42);
+    out property <length> art-height: root.tall ? max(40px, root.height - root.below) : root.height - (root.strip ? 12px : 20px);
+
+    if !root.ready: Setup { width: 100%; height: 100%; }
+    if root.ready && root.tall: VerticalLayout {
+        padding: 10px;
+        padding-bottom: 8px;
+        spacing: 6px;
+        if root.pictured: Picture { width: root.art-width; height: root.art-height; }
+        if !root.pictured: Rectangle {
+            vertical-stretch: 1;
+            border-radius: 8px;
+            background: #ffffff0a;
+            Icon { text: "\u{e8b9}"; font-size: 26px; color: Theme.muted; }
+        }
+        if root.width >= 250px: HorizontalLayout {
+            height: 44px;
+            spacing: 6px;
+            Words { horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; Controls { all: root.width >= 310px; } }
+        }
+        if root.width < 250px: VerticalLayout {
+            height: 76px;
+            spacing: 4px;
+            Words { }
+            HorizontalLayout { alignment: center; Controls { all: root.width >= 196px; } }
+        }
+    }
+    if root.ready && !root.tall: HorizontalLayout {
+        padding: root.strip ? 6px : 10px;
+        spacing: 10px;
+        if root.pictured && root.width >= 200px: Picture { width: root.art-width; height: root.art-height; }
+        if root.strip: Words { horizontal-stretch: 1; }
+        if root.strip && root.width >= 260px: VerticalLayout { alignment: center; Controls { all: root.width >= 460px; } }
+        if !root.strip: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: space-between;
+            Words { }
+            HorizontalLayout { alignment: start; Controls { all: root.width >= 400px; } }
+        }
+    }
+}
+
+component Choice inherits Press {
+    in property <bool> on;
+    height: 28px;
+    background: root.on ? Theme.accent.with-alpha(0.22) : root.hover ? #ffffff1f : #ffffff0d;
+    Value {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.name;
+        color: root.on ? Theme.text : Theme.muted;
+        overflow: elide;
+    }
+}
+
+export component WallpaperPanel inherits Ground {
+    out property <length> art-width: 272px;
+    out property <length> art-height: 153px;
+    if Paper.empty && !Paper.has-picture: Setup { width: 100%; height: root.height - 50px; }
+    if Paper.has-picture: Picture { x: 14px; y: 14px; width: root.art-width; height: root.art-height; }
+    if !Paper.has-picture && !Paper.empty: Rectangle {
+        x: 14px;
+        y: 14px;
+        width: root.art-width;
+        height: root.art-height;
+        border-radius: 8px;
+        background: #ffffff0d;
+        Icon { text: "\u{e8b9}"; font-size: 30px; color: Theme.muted; }
+    }
+    if !Paper.empty || Paper.has-picture: VerticalLayout {
+        x: 14px;
+        y: 174px;
+        width: root.art-width;
+        height: 84px;
+        spacing: 6px;
+        Words { }
+        HorizontalLayout { alignment: center; Controls { whole: true; } }
+    }
+    if !Paper.empty || Paper.has-picture: Label { x: 302px; y: 14px; width: root.width - 316px; text: "Play"; font-size: 11px; }
+    if !Paper.empty || Paper.has-picture: Flickable {
+        x: 302px;
+        y: 34px;
+        width: root.width - 316px;
+        height: 222px;
+        interactive: false;
+        content-height: max(self.height, Paper.collections.length * 32px);
+        for name[i] in Paper.collections: Choice {
+            x: 0;
+            y: i * 32px;
+            width: parent.width;
+            name: name;
+            on: i == Paper.active;
+            clicked => { Paper.choose(i); }
+        }
+    }
+    HorizontalLayout {
+        x: 14px;
+        y: root.height - 42px;
+        width: root.width - 28px;
+        height: 30px;
+        alignment: end;
+        spacing: 8px;
+        TextButton { name: "Turn off the screen"; icon: "\u{e708}"; clicked => { Paper.screen-off(); } }
+        TextButton { name: "Screen saver"; icon: "\u{e786}"; clicked => { Paper.show-saver(); } }
+        TextButton { name: "Wallpaper Studio"; icon: "\u{e8a7}"; clicked => { Paper.open(); } }
+    }
+}

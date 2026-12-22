@@ -54,6 +54,14 @@ pub fn with_adapter<T>(
     Ok((component, adapter))
 }
 
+/// Lets go of a window's view. Slint keeps a view alive from when it is shown
+/// until it is hidden, so without this every closed window would stay in memory.
+pub fn retire(adapter: &MinimalSoftwareWindow) {
+    if let Err(e) = adapter.window().hide() {
+        crate::log!("a view could not be closed: {e}");
+    }
+}
+
 /// Premultiplied BGRA, the layout GDI and DWM expect.
 #[repr(transparent)]
 #[derive(Clone, Copy)]

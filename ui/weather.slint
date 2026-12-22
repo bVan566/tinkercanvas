@@ -1,0 +1,160 @@
+import { Theme } from "@engine/theme.slint";
+import { Label, Value, WidgetFrame } from "@engine/parts.slint";
+
+export struct WeatherDay {
+    name: string,
+    condition: string,
+    high: string,
+    low: string,
+    precipitation: string,
+}
+
+// Weather for one place, rearranged to the space it is given:
+//   strip    - temperature and conditions
+//   card     - also the place, today's high and low and the chance of rain
+//   expanded - also the next days and where the data comes from
+// When a refresh fails the last forecast stays, with the time it arrived.
+export component WeatherWidget inherits WidgetFrame {
+    name: "Weather";
+    in property <bool> ready;
+    in property <bool> has-location;
+    // No WeatherAPI key yet: nothing can be fetched until one is entered.
+    in property <bool> needs-key;
+    in property <string> location;
+    in property <string> temperature;
+    in property <string> condition;
+    in property <string> high-low;
+    in property <string> precipitation;
+    in property <[WeatherDay]> days;
+    in property <string> updated;
+    // Why the forecast is missing or old; empty when all is well.
+    in property <string> status;
+    in property <bool> stale;
+    callback set-location();
+
+    private property <bool> expanded: root.height >= 200px && root.width >= 220px;
+    private property <bool> strip: !root.expanded && root.height < 88px;
+    private property <color> age-tint: root.stale ? Theme.warning : Theme.muted;
+    // What to say beneath today's figures: a problem first, then rain.
+    // Something to set up before there is weather to show.
+    private property <bool> setup: !root.ready && (root.needs-key || !root.has-location);
+    private property <bool> alert: root.status != "";
+    private property <string> remark: root.alert ? root.status : root.stale ? root.updated : root.precipitation;
+
+    // Nothing to show yet: one clear thing to do.
+    if root.setup: VerticalLayout {
+        padding: 12px;
+        alignment: center;
+        spacing: 4px;
+        Value { text: root.needs-key ? "Add a WeatherAPI key" : "Set a location"; font-weight: 600; horizontal-alignment: center; }
+        if root.height >= 64px: Label {
+            text: root.needs-key ? "Click here to set up the weather" : "Click here, or right-click for options";
+            horizontal-alignment: center;
+            font-size: 11px;
+        }
+    }
+
+    if !root.setup && !root.ready: VerticalLayout {
+        padding: 12px;
+        alignment: center;
+        spacing: 4px;
+        Label { text: root.location; color: Theme.text; horizontal-alignment: center; }
+        if root.height >= 56px: Label {
+            text: root.status;
+            horizontal-alignment: center;
+            font-size: 11px;
+            wrap: word-wrap;
+            overflow: clip;
+        }
+    }
+
+    if root.ready && root.strip: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Value { text: root.temperature; font-size: 18px; font-weight: 600; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label { text: root.condition; color: Theme.text; }
+            if root.height >= 56px || root.stale: Label {
+                text: root.stale ? root.updated : root.location;
+                font-size: 11px;
+                color: root.age-tint;
+            }
+        }
+    }
+
+    if root.ready && !root.strip && !root.expanded: VerticalLayout {
+        padding: Theme.padding;
+        alignment: space-between;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Label { text: root.location; horizontal-stretch: 1; }
+            if root.width >= 232px: Label { text: root.updated; font-size: 11px; color: root.age-tint; }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Value {
+                text: root.temperature;
+                font-size: clamp(root.height * 0.3, 26px, 44px);
+                font-weight: 600;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Value { text: root.condition; overflow: elide; }
+                Label { text: root.high-low; }
+            }
+        }
+        Label { text: root.remark; font-size: 11px; color: root.alert || root.stale ? Theme.warning : Theme.muted; overflow: elide; }
+    }
+
+    if root.ready && root.expanded: VerticalLayout {
+        padding: Theme.padding;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Label { text: root.location; color: Theme.text; horizontal-stretch: 1; }
+            Label { text: root.updated; font-size: 11px; color: root.age-tint; }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Value {
+                text: root.temperature;
+                font-size: clamp(root.height * 0.18, 30px, 52px);
+                font-weight: 600;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Value { text: root.condition; font-size: 14px; overflow: elide; }
+                Label { text: root.high-low; }
+            }
+        }
+        Label {
+            text: root.alert ? root.status : root.precipitation;
+            font-size: 11px;
+            color: root.alert ? Theme.warning : Theme.muted;
+            overflow: elide;
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        for day in root.days: HorizontalLayout {
+            spacing: Theme.spacing;
+            height: 18px;
+            Label { text: day.name; width: 36px; color: Theme.text; }
+            Label { text: day.condition; horizontal-stretch: 1; overflow: elide; }
+            Label { text: day.precipitation; width: 32px; horizontal-alignment: right; font-size: 11px; }
+            Value { text: day.high; width: 30px; horizontal-alignment: right; }
+            Label { text: day.low; width: 30px; horizontal-alignment: right; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Label { text: "Powered by WeatherAPI.com"; font-size: 10px; horizontal-alignment: right; }
+    }
+
+    // Until it is set up, the whole widget asks for what is missing.
+    if root.setup: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.set-location(); }
+    }
+}
